@@ -17,4 +17,6 @@ return [
     'console' => 'Règles qui réagissent à la console',
     'console_help' => 'Une nouvelle règle peut démarrer quand une ligne apparaît dans la console.',
     'closing.rules' => 'Les règles existantes sont conservées mais ne démarrent pas tant que c’est fermé.',
+    'actions.handle' => 'Écrire, copier, déplacer et renommer des fichiers',
+    'actions.upgrade' => 'Mettre à jour le logiciel du serveur',
 ];

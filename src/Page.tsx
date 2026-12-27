@@ -7,6 +7,7 @@ import { Editor } from './Editor';
 import { History } from './History';
 import { FromFile, FromPanel } from './Import';
 import { List } from './List';
+import { Stay } from './Stay';
 import { ReadyOnes } from './ReadyOnes';
 import { Pending, Waiting } from './ui';
 import { ago, apart, here, useWords } from './words';
@@ -88,6 +89,7 @@ export default function Page() {
                             {t('full', { count: all.data.limits.rules })}
                         </p>
                     )}
+                    {all.data.rest && <Stay rest={all.data.rest} />}
                     {all.data.missed_lines && all.data.rules.some((rule) => rule.on && rule.when.type === 'console') && <Alert type='info'>{t('missed_lines', { when: ago(all.data.missed_lines, locale) })}</Alert>}
                     {all.data.rules.length > 0 ? (
                         <List all={all.data} onEdit={(rule) => void whole(rule, (rule) => ({ page: 'edit', rule }))} onCopy={(rule) => void whole(rule, (rule) => ({ page: 'edit', draft: { ...rule, name: t('copy_of', { name: rule.name }).slice(0, 80) } }))} onHistory={(rule) => setView({ page: 'history', rule: rule.id })} />

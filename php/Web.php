@@ -18,8 +18,8 @@ final class Web
         try {
             $url = Outside::url($step['url']);
             $request = Outside::to($url, 10, $address);
-        } catch (RuntimeException) {
-            throw new Refused('outside');
+        } catch (RuntimeException $problem) {
+            throw new Refused($problem->getCode() === Outside::LATER ? 'no_answer' : 'outside');
         }
         // Only the number of the answer is wanted: the transfer ends when it is known, so a large answer is never loaded.
         $status = $reached = null;
@@ -36,9 +36,14 @@ final class Web
             },
         ]);
         try {
-            $step['method'] === 'GET'
-                ? $request->get($url)
-                : $request->withBody($step['body'] === '' ? (string) json_encode(array_diff_key($values, ['line' => 0]), JSON_UNESCAPED_UNICODE) : self::json($step['body'], $values), 'application/json')->post($url);
+            foreach ($step['headers'] ?? [] as ['name' => $name, 'value' => $value]) {
+                $request = $request->replaceHeaders([$name => $value]);
+            }
+            if ($step['method'] !== 'GET') {
+                [$type, $body] = self::body($step, $values);
+                $request = $request->withBody($body, $type);
+            }
+            $request->send($step['method'], $url);
         } catch (Throwable) {
             // The answer is read above; without one there is nothing to read.
         }
@@ -48,6 +53,19 @@ final class Web
         }
 
         return $status ?? throw new Refused('no_answer');
+    }
+
+    /** What is sent and what it is. A header of one's own says better what a free text is. @param array<string, mixed> $step @param array<string, string> $values @return array{string, string} */
+    public static function body(array $step, array $values): array
+    {
+        $own = array_find($step['headers'] ?? [], fn (array $one): bool => strtolower($one['name']) === 'content-type')['value'] ?? null;
+        if (($step['form'] ?? 'json') === 'free') {
+            return [$own ?? 'text/plain; charset=utf-8', self::fill($step['body'], $values)];
+        }
+        // Nothing written: what happened, for whoever takes it. The line of the console is only sent when somebody asks for it.
+        $said = array_filter(array_diff_key($values, ['line' => 0]), fn (string $value, string $name): bool => $value !== '' || ! in_array($name, ['version', 'before'], true), ARRAY_FILTER_USE_BOTH);
+
+        return [$own ?? 'application/json', $step['body'] === '' ? (string) json_encode($said, JSON_UNESCAPED_UNICODE) : self::json($step['body'], $values)];
     }
 
     /** @param array<string, string> $values */

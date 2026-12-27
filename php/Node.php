@@ -30,20 +30,26 @@ final class Node
         return self::details($server)['state'];
     }
 
-    /** @return array{state: string, uptime: int, cpu: float, memory: int, disk: int} uptime in milliseconds */
+    /** @return array{state: string, uptime: int, cpu: float, memory: int, disk: int, bytes: int} uptime in milliseconds */
     public static function details(Server $server): array
     {
         $details = Daemon::server($server)->details();
         $use = $details['utilization'] ?? [];
 
-        return ['state' => (string) ($details['state'] ?? 'offline'), 'uptime' => (int) ($use['uptime'] ?? 0), 'cpu' => (float) ($use['cpu_absolute'] ?? 0), 'memory' => (int) ($use['memory_bytes'] ?? 0), 'disk' => (int) ($use['disk_bytes'] ?? 0)];
+        return ['state' => (string) ($details['state'] ?? 'offline'), 'uptime' => (int) ($use['uptime'] ?? 0), 'cpu' => (float) ($use['cpu_absolute'] ?? 0), 'memory' => (int) ($use['memory_bytes'] ?? 0), 'disk' => (int) ($use['disk_bytes'] ?? 0), 'bytes' => self::bytes($use)];
+    }
+
+    /** In and out since the server started. @param array<string, mixed> $use */
+    private static function bytes(array $use): int
+    {
+        return (int) ($use['network']['rx_bytes'] ?? 0) + (int) ($use['network']['tx_bytes'] ?? 0);
     }
 
     /**
      * Every server of these nodes with one question to each node, however many servers it has.
      *
      * @param Collection<int, PanelNode> $nodes
-     * @return array<string, array{state: string, uptime: int, cpu: float, memory: int, disk: int}> by the uuid of the server; servers of silent nodes are missing
+     * @return array<string, array{state: string, uptime: int, cpu: float, memory: int, disk: int, bytes: int}> by the uuid of the server; servers of silent nodes are missing
      */
     public static function all(Collection $nodes): array
     {
@@ -58,7 +64,7 @@ final class Node
                 // The rest of the answer, with the variables of the server, is left where it is.
                 if (is_array($one) && is_string($one['configuration']['uuid'] ?? null)) {
                     $use = $one['utilization'] ?? [];
-                    $all[$one['configuration']['uuid']] = ['state' => (string) ($one['state'] ?? 'offline'), 'uptime' => (int) ($use['uptime'] ?? 0), 'cpu' => (float) ($use['cpu_absolute'] ?? 0), 'memory' => (int) ($use['memory_bytes'] ?? 0), 'disk' => (int) ($use['disk_bytes'] ?? 0)];
+                    $all[$one['configuration']['uuid']] = ['state' => (string) ($one['state'] ?? 'offline'), 'uptime' => (int) ($use['uptime'] ?? 0), 'cpu' => (float) ($use['cpu_absolute'] ?? 0), 'memory' => (int) ($use['memory_bytes'] ?? 0), 'disk' => (int) ($use['disk_bytes'] ?? 0), 'bytes' => self::bytes($use)];
                 }
             }
         }

@@ -24,11 +24,22 @@ use Pterodactyl\Models\User;
  * @property array<string, mixed> $memory since when a value is over its limit, and whether that was told
  * @property string|null $note
  * @property \Carbon\CarbonImmutable|null $next_at
+ * @property \Carbon\CarbonImmutable|null $paused_until it is off and comes back by itself then
+ * @property int|null $ready_id the ready rule of the panel's owner it was made from
+ * @property int $ready_version
+ * @property bool $ready_own somebody changed it since
+ * @property bool $given it was given to the server by itself and acts for whoever owns the server
  */
 final class Rule extends Model
 {
     /** The word in the column "kind" of a rule that 1.0.3 does not understand. */
     public const string NEWER = 'newer';
+
+    /** The same for a rule that 1.1 does not understand either. There it is a rule that is off and has no steps, as in 1.0.3. */
+    public const string NEWEST = 'newer2';
+
+    /** By what Shape::level says. */
+    private const array WORDS = [1 => self::NEWER, 2 => self::NEWEST];
 
     protected $table = 'automation_rules';
 
@@ -38,7 +49,8 @@ final class Rule extends Model
 
     protected function casts(): array
     {
-        return ['on' => 'boolean', 'starts' => 'array', 'only' => 'array', 'steps' => 'encrypted:array', 'memory' => 'array', 'next_at' => 'immutable_datetime', 'plus' => 'encrypted:array', 'plus_on' => 'boolean'];
+        return ['on' => 'boolean', 'starts' => 'array', 'only' => 'array', 'steps' => 'encrypted:array', 'memory' => 'array', 'next_at' => 'immutable_datetime', 'plus' => 'encrypted:array', 'plus_on' => 'boolean',
+            'paused_until' => 'immutable_datetime', 'ready_id' => 'integer', 'ready_version' => 'integer', 'ready_own' => 'boolean', 'given' => 'boolean'];
     }
 
     /** What the database holds of a newer rule, while the model shows what it means. @var array<string, mixed>|null */
@@ -61,7 +73,17 @@ final class Rule extends Model
     private function unpack(): void
     {
         $this->held = null;
-        if (($this->attributes['kind'] ?? null) !== self::NEWER || ($this->attributes['plus'] ?? null) === null) {
+        if (! in_array($this->attributes['kind'] ?? null, self::WORDS, true)) {
+            // A rule that was given always lies there as a newest one, so an older version has written this, for the person who pressed there.
+            ($this->attributes['given'] ?? false) && $this->given = false;
+
+            return;
+        }
+        if (($this->attributes['plus'] ?? null) === null) {
+            // An older version switched it on or renamed it, and threw away what it did not know. What it wrote is the rule now.
+            $this->kind = $this->starts['type'];
+            $this->given = false;
+
             return;
         }
         $this->held = $this->attributes;
@@ -80,9 +102,11 @@ final class Rule extends Model
     private function pack(): void
     {
         $held = $this->held;
-        $newer = Shape::newer($this->starts, $this->only, $this->steps) || $this->runsNewer();
-        $this->turned = $this->exists && $newer !== ($held !== null);
-        if (! $newer) {
+        $level = max(Shape::level($this->starts, $this->only, $this->steps), $this->runsNewer());
+        // Only this version knows that it acts for whoever owns the server. An older one would let somebody change it and keep that.
+        $level = $this->given ? 2 : $level;
+        $this->turned = $this->exists && ($level === 0 ? null : self::WORDS[$level]) !== ($held['kind'] ?? null);
+        if ($level === 0) {
             $this->plus = null;
             $this->plus_kind = null;
             $this->plus_on = false;
@@ -90,7 +114,7 @@ final class Rule extends Model
             $this->plus = ['starts' => $this->starts, 'only' => $this->only, 'steps' => $this->steps];
             $this->plus_kind = $this->kind;
             $this->plus_on = $this->on;
-            $this->kind = self::NEWER;
+            $this->kind = self::WORDS[$level];
             $this->on = false;
             $this->starts = ['type' => 'hand'];
             $this->only = [];
@@ -109,11 +133,12 @@ final class Rule extends Model
     }
 
     /** 1.0 finds no steps in a newer rule, takes that for "done" and goes on with what was to come after it. So who runs a newer rule is one, too. */
-    private function runsNewer(): bool
+    private function runsNewer(): int
     {
         $runs = $this->runs();
+        $kinds = $runs === [] ? [] : self::query()->toBase()->where('server_id', $this->server_id)->whereIn('id', $runs)->whereIn('kind', self::WORDS)->pluck('kind')->all();
 
-        return $runs !== [] && self::query()->toBase()->where('server_id', $this->server_id)->whereIn('id', $runs)->where('kind', self::NEWER)->exists();
+        return max([0, ...array_map(fn (string $kind): int => (int) array_search($kind, self::WORDS, true), $kinds)]);
     }
 
     /** Whoever runs this rule is stored anew. */
@@ -140,8 +165,8 @@ final class Rule extends Model
     {
         $query->where(fn ($either) => $either
             ->where(fn ($old) => $old->where('on', true)->whereIn('kind', $kinds))
-            ->orWhere(fn ($new) => $new->where('on', false)->where('kind', self::NEWER)->where('plus_on', true)->whereIn('plus_kind', $kinds))
-            ->orWhere(fn ($new) => $new->where('on', true)->where('kind', self::NEWER)->where('plus_on', true)->whereIn('plus_kind', $kinds)));
+            ->orWhere(fn ($new) => $new->where('on', false)->whereIn('kind', self::WORDS)->where('plus_on', true)->whereIn('plus_kind', $kinds))
+            ->orWhere(fn ($new) => $new->where('on', true)->whereIn('kind', self::WORDS)->where('plus_on', true)->whereIn('plus_kind', $kinds)));
     }
 
     /** Dates come in UTC. The panel reads what is stored in its own time zone, so they are written down in that one. */
@@ -160,9 +185,15 @@ final class Rule extends Model
         return Server::query()->find($this->server_id);
     }
 
+    /** Whom it acts for. What was given to a server acts for its owner, also when that is somebody else by now, and never for whoever gave it. */
     public function user(): ?User
     {
-        return User::query()->find($this->user_id);
+        return $this->given ? $this->server()?->user : User::query()->find($this->user_id);
+    }
+
+    public function setPausedUntilAttribute(?\DateTimeInterface $at): void
+    {
+        $this->attributes['paused_until'] = $at === null ? null : self::stored($at);
     }
 
     public function plan(): void
@@ -190,6 +221,14 @@ final class Rule extends Model
         return $left;
     }
 
+    /** What a rule remembers when it begins anew: the runs that were left out, and the update of the game it spoke of already. @return array<string, mixed> */
+    public function kept(): array
+    {
+        $left = $this->leftOut();
+
+        return ($left === [] ? [] : ['skipped' => $left]) + array_intersect_key($this->memory, ['version' => 0]);
+    }
+
     /** The rule switches itself off and says why. */
     public function rest(string $note): void
     {
@@ -205,16 +244,21 @@ final class Rule extends Model
         $steps = $whole ? $this->steps : self::masked($this->steps);
 
         return ['id' => $this->id, 'name' => $this->name, 'on' => $this->on, 'when' => $this->starts, 'only' => (object) $this->only, 'steps' => $steps, 'note' => $this->note, 'by' => $this->user_name, 'next' => $this->next_at?->toAtomString(),
+            'paused' => $this->on ? null : $this->paused_until?->toAtomString(), 'given' => $this->given, 'ready' => $this->ready_id === null ? null : ['id' => $this->ready_id, 'version' => $this->ready_version, 'own' => $this->ready_own],
             'left_out' => $this->on ? array_map(fn (int $at): string => date(DATE_ATOM, $at), $this->leftOut()) : []];
     }
 
     /** For a person who may only look: of an address only the name of the host. @param list<array<string, mixed>> $steps @return list<array<string, mixed>> */
-    private static function masked(array $steps): array
+    public static function masked(array $steps): array
     {
         return array_map(function (array $step): array {
             if ($step['type'] === 'web') {
                 $step['url'] = Shape::host($step['url']);
+                // A key stands in a header as often as in an address.
+                $step['headers'] = array_map(fn (array $one): array => ['name' => $one['name'], 'value' => ''], $step['headers'] ?? []);
                 unset($step['body']);
+            } elseif ($step['type'] === 'write') {
+                $step['text'] = '';
             } elseif ($step['type'] === 'branch') {
                 $step['then'] = self::masked($step['then']);
                 $step['else'] = self::masked($step['else']);

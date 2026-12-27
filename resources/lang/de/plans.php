@@ -17,4 +17,6 @@ return [
     'console' => 'Regeln, die auf die Konsole reagieren',
     'console_help' => 'Eine neue Regel darf beginnen, wenn eine Zeile in der Konsole erscheint.',
     'closing.rules' => 'Vorhandene Regeln bleiben erhalten, starten aber nicht, solange es geschlossen ist.',
+    'actions.handle' => 'Dateien schreiben, kopieren, verschieben und umbenennen',
+    'actions.upgrade' => 'Die Software des Servers aktualisieren',
 ];

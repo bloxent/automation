@@ -23,7 +23,7 @@ final class Clock
         try {
             $now = now()->format('Y-m-d H:i:s');
 
-            return (bool) DB::selectOne('select exists(select 1 from automation_runs where status = ?) or exists(select 1 from automation_rules where `on` = 1 and kind = ? and next_at <= ?) or exists(select 1 from automation_rules where kind = ? and plus_on = 1 and plus_kind = ? and next_at <= ?) as yes', ['running', 'time', $now, Rule::NEWER, 'time', $now])->yes;
+            return (bool) DB::selectOne('select exists(select 1 from automation_runs where status = ?) or exists(select 1 from automation_rules where `on` = 1 and kind = ? and next_at <= ?) or exists(select 1 from automation_rules where kind in (?, ?) and plus_on = 1 and plus_kind = ? and next_at <= ?) or exists(select 1 from automation_rules where paused_until <= ?) as yes', ['running', 'time', $now, Rule::NEWER, Rule::NEWEST, 'time', $now, $now])->yes;
         } catch (Throwable) {
             // The tables are not there yet, or not any more.
             return false;
@@ -37,6 +37,7 @@ final class Clock
     public static function tick(?float $until = null): void
     {
         Work::wake();
+        rescue(self::resume(...));
         $late = static fn (): bool => $until !== null && microtime(true) > $until;
         [$asking, $quick] = Rule::query()->live(['time'])->where('next_at', '<=', now())->orderBy('next_at')->limit(500)->get()
             ->partition(fn (Rule $rule): bool => isset($rule->only['state']) || Cond::needsNode($rule->only['check'] ?? []));
@@ -69,11 +70,48 @@ final class Clock
         }
     }
 
+    /**
+     * Rules whose pause is over are switched on again, for the person who switched them on before the pause. Whoever may not do all of it any more
+     * leaves a rule that stays off and says why.
+     */
+    public static function resume(): void
+    {
+        foreach (Rule::query()->where('paused_until', '<=', now())->orderBy('paused_until')->limit(200)->get() as $rule) {
+            rescue(function () use ($rule): void {
+                $until = $rule->paused_until;
+                // Only one takes it, and nobody's own switch in between is undone.
+                if (Rule::query()->whereKey($rule->id)->where('paused_until', Rule::stored($until))->update(['paused_until' => null]) === 0) {
+                    return;
+                }
+                $rule->refresh();
+                $server = $rule->server();
+                $user = $rule->user();
+                if ($rule->on || $server === null) {
+                    return;
+                }
+                if ($user === null || ! Begin::may($user, $server, $rule)) {
+                    Rule::query()->whereKey($rule->id)->update(['note' => 'rights']);
+                    Letter::stopped($rule, 'rights');
+
+                    return;
+                }
+                $rule->on = true;
+                $rule->memory = $rule->kept();
+                $rule->plan();
+                // A time that is the end of the pause itself belongs to the time after it.
+                if ($rule->kind === 'time' && $until->gt(now()->subSeconds(self::LATE))) {
+                    $rule->next_at = $rule->following($until->subSecond());
+                }
+                $rule->save();
+            });
+        }
+    }
+
     /** Whether the night has anything to tidy. */
     public static function old(): bool
     {
         try {
-            return Run::query()->exists() || Watched::query()->exists();
+            return Run::query()->exists() || Watched::query()->exists() || Sleep::query()->exists() || Quiet::query()->exists();
         } catch (Throwable) {
             return false;
         }
@@ -111,7 +149,8 @@ final class Clock
             $last = Run::query()->where('rule_id', $id)->latest('id')->skip(self::KEPT)->value('id');
             Run::query()->where('rule_id', $id)->where('status', '!=', 'running')->where('id', '<=', $last)->delete();
         }
-        Watched::query()->whereNotIn('server_id', Rule::query()->live(Eyes::KINDS)->select('server_id'))->delete();
+        Watched::query()->whereNotIn('server_id', Rule::query()->live([...Eyes::KINDS, 'update'])->select('server_id'))->delete();
+        Rests::tidy();
     }
 
     /** Runs kept of one rule. */

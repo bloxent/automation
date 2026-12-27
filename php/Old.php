@@ -21,20 +21,8 @@ final class Old
         // Rules saved before this was refused, and a preview, come here without the check of Shape.
         throw_if(Shape::closed($step['folder']), new Refused('closed'));
         try {
-            // Asking for a folder that is not there leaves an error in the log of the node, so the way to it is looked at first.
-            $at = '/';
-            foreach (array_filter(explode('/', $step['folder']), strlen(...)) as $part) {
-                $there = null;
-                foreach (Listing::each($server, $at) as $one) {
-                    if ($one['name'] === $part) {
-                        $there = $one;
-                        break;
-                    }
-                }
-                throw_if($there !== null && self::link($there), new Refused('link'));
-                throw_unless(($there['directory'] ?? false) === true, new Refused('no_folder'));
-                $at = rtrim($at, '/').'/'.$part;
-            }
+            $at = Paths::folder($server, $step['folder']);
+            throw_if($at === null, new Refused('no_folder'));
             [$old, $count] = self::oldest(Listing::each($server, $at), $step, time(), self::MOST);
         } catch (DaemonConnectionException $problem) {
             throw_if(in_array($problem->getStatusCode(), [400, 404, 500], true), new Refused('no_folder'));
@@ -57,7 +45,7 @@ final class Old
         $names = $sizes = $times = [];
         foreach ($all as $one) {
             $changed = strtotime((string) ($one['modified'] ?? ''));
-            if (($one['file'] ?? false) === true && ! self::link($one) && $changed !== false && self::matches($step['pattern'], (string) $one['name'])) {
+            if (($one['file'] ?? false) === true && ! Paths::link($one) && $changed !== false && self::matches($step['pattern'], (string) $one['name'])) {
                 $names[] = (string) $one['name'];
                 $sizes[] = (int) ($one['size'] ?? 0);
                 $times[] = $changed;
@@ -75,12 +63,6 @@ final class Old
         }
 
         return [$old, $count];
-    }
-
-    /** A link leads somewhere else, also into another folder that is closed. The node says so in two ways. @param array<string, mixed> $one */
-    private static function link(array $one): bool
-    {
-        return ($one['symlink'] ?? false) === true || str_contains((string) ($one['mode'] ?? ''), 'L');
     }
 
     /** "*" is any text, "?" one character; everything else is itself. */

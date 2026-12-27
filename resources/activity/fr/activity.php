@@ -14,6 +14,11 @@ return [
             'cancel' => 'A arrêté la règle :name en cours',
             'export' => 'A enregistré des règles dans un fichier : :count',
             'import' => 'A repris des règles : :count',
+            'pause' => 'A mis la règle :name en pause jusqu’au :until',
+            'copy' => 'A copié la règle :name depuis un autre serveur',
+            'rest' => 'Arrêté car inutilisé pendant :minutes minutes (:name)',
+            'stay' => 'A gardé le serveur allumé, heures : :count',
+            'unstay' => 'Ne garde plus le serveur allumé',
         ],
     ],
 ];

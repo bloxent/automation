@@ -26,4 +26,6 @@ return [
     'often_help' => 'Para reglas que reaccionan a algo. Si una se ejecuta más, se apaga y el propietario del servidor recibe un correo.',
     'days' => 'Conservar el historial, en días',
     'days_help' => 'Como máximo 200 entradas por regla.',
+    'action_handle' => 'Escribir, copiar, mover y renombrar archivos',
+    'action_upgrade' => 'Actualizar el software de servidores de Minecraft (con la extensión Versions)',
 ];

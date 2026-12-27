@@ -110,6 +110,10 @@ file_put_contents('/etc/hosts', $hosts);
 foreach (['https://localhost/', 'https://127.0.0.1/', 'https://[::1]/', 'https://10.0.0.1/', 'https://ex%61mple.com/', 'https://bücher.example/', 'https://example.com@127.0.0.1/', 'http://example.com/'] as $url) {
     $is("refused: $url", 'outside', $call($url));
 }
+// A server for names that is out of order: PHP warns then, and the panel makes an error of each warning it sees.
+set_error_handler(fn (int $level, string $text): bool => error_reporting() & $level ? throw new ErrorException($text) : false);
+$is('a name nobody can look up is a sentence, no error', true, in_array($call('https://2130706433/'), ['no_answer', 'outside'], true));
+restore_error_handler();
 $is('a dot at the end is the same name', 200, $call('https://Example.COM./'));
 
 // The rest against a server here, in a process of its own for each side.

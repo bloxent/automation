@@ -14,6 +14,11 @@ return [
             'cancel' => 'Regel :name während der Ausführung gestoppt',
             'export' => 'Regeln als Datei gesichert: :count',
             'import' => 'Regeln übernommen: :count',
+            'pause' => 'Pausierte die Regel :name bis :until',
+            'copy' => 'Kopierte die Regel :name von einem anderen Server',
+            'rest' => 'Gestoppt, weil ihn :minutes Minuten lang niemand benutzte (:name)',
+            'stay' => 'Ließ den Server an, Stunden: :count',
+            'unstay' => 'Hält den Server nicht mehr an',
         ],
     ],
 ];

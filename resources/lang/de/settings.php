@@ -26,4 +26,6 @@ return [
     'often_help' => 'Für Regeln, die auf ein Ereignis reagieren. Läuft eine öfter, wird sie ausgeschaltet, und der Besitzer des Servers bekommt eine Mail.',
     'days' => 'Verlauf aufheben, in Tagen',
     'days_help' => 'Höchstens 200 Einträge je Regel.',
+    'action_handle' => 'Dateien schreiben, kopieren, verschieben und umbenennen',
+    'action_upgrade' => 'Software von Minecraft-Servern aktualisieren (mit der Erweiterung Versions)',
 ];

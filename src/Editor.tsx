@@ -1,30 +1,31 @@
-import { Button, Card, Input, toast, useNavigationBlocker } from '@pterodactyl/sdk';
+import { Alert, Button, Card, Input, toast, useNavigationBlocker } from '@pterodactyl/sdk';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { stopOf, useApi, type All, type Draft, type Rule } from './api';
 import { Back } from './History';
 import { OnlyForm } from './OnlyForm';
 import { Outline } from './Outline';
+import { bare, keyed } from './order';
 import { StepsForm } from './StepsForm';
 import { Trying } from './Trying';
 import { Box, Field, Wrong } from './ui';
 import { WhenForm } from './WhenForm';
-import { here, useWords } from './words';
+import { exactly, here, useWords } from './words';
 import { freely, letGo, sure } from './step';
 
 /** Times that are still being typed are left out of the sentence, not out of the form. */
 const calm = (draft: Draft): Draft => (draft.when.type === 'time' && 'times' in draft.when.at ? { ...draft, when: { ...draft.when, at: { ...draft.when.at, times: draft.when.at.times.filter(Boolean) } } } : draft);
 
 /** When, only if, then. The sentence above says all the time what comes out of it. */
-export function Editor({ all, rule, draft, onClose }: { all: All; rule?: Rule; draft?: Draft; onClose: () => void }) {
-    const { t } = useWords();
+export function Editor({ all, rule, draft, owner, onClose }: { all: All; rule?: Rule; draft?: Draft; owner?: { title: string; children: ReactNode; changed: boolean; send: (draft: Draft) => Promise<unknown> }; onClose: () => void }) {
+    const { t, locale } = useWords();
     const api = useApi();
     const queries = useQueryClient();
     const [wish, setWish] = useState<Draft>(() => {
         const { name, when, only, steps } = rule ?? draft ?? { name: '', when: { type: 'time', at: { kind: 'daily', times: ['04:00'], zone: here() } }, only: {}, steps: [] };
-        return { name, when, only, steps };
+        return { name, when, only, steps: steps.map(keyed) };
     });
-    const [first] = useState(() => JSON.stringify(wish));
+    const [first] = useState(() => JSON.stringify({ ...wish, steps: bare(wish.steps) }));
     const [trying, setTrying] = useState(false);
     const [leaving, setLeaving] = useState(false);
     const top = useRef<HTMLHeadingElement>(null);
@@ -32,11 +33,11 @@ export function Editor({ all, rule, draft, onClose }: { all: All; rule?: Rule; d
         window.scrollTo({ top: 0 });
         top.current?.focus();
     }, []);
-    const ready = calm(wish);
+    const ready = { ...calm(wish), steps: bare(wish.steps) };
     const save = useMutation({
-        mutationFn: () => (rule ? api.put(`/rules/${rule.id}`, { ...ready, on: rule.on }) : api.post('/rules', { ...ready, on: true })),
+        mutationFn: () => (owner ? owner.send(ready) : rule ? api.put(`/rules/${rule.id}`, { ...ready, on: rule.on }) : api.post('/rules', { ...ready, on: true })),
         onSuccess: () => {
-            toast.success(t(rule ? 'saved' : 'made'));
+            toast.success(t(rule || owner ? 'saved' : 'made'));
             void queries.invalidateQueries({ queryKey: api.key('all') });
             letGo();
             onClose();
@@ -47,7 +48,7 @@ export function Editor({ all, rule, draft, onClose }: { all: All; rule?: Rule; d
         setWish((before) => ({ ...before, ...part }));
     };
     const bad = stopOf(save.error).about?.step;
-    const changed = JSON.stringify(wish) !== first;
+    const changed = JSON.stringify({ ...wish, steps: bare(wish.steps) }) !== first || !!owner?.changed;
     useNavigationBlocker(() => changed && !freely(), { confirm: sure(t('leave.about')) });
     const leave = () => (changed ? setLeaving(true) : onClose());
     const named = wish.name.trim() !== '';
@@ -56,10 +57,11 @@ export function Editor({ all, rule, draft, onClose }: { all: All; rule?: Rule; d
             <Back onClick={leave} />
             <header className='autom-head'>
                 <h1 ref={top} tabIndex={-1}>
-                    {t(rule ? 'editor.edit' : 'editor.new')}
+                    {owner?.title ?? t(rule ? 'editor.edit' : 'editor.new')}
                 </h1>
                 <Outline rule={ready} rules={all.rules} />
             </header>
+            {rule?.paused && <Alert type='info'>{t('pause.editing', { when: exactly(rule.paused, locale) })}</Alert>}
             <Card title={t('when.word')} className='autom-part autom-part-when'>
                 <WhenForm all={all} when={wish.when} onChange={(when) => change({ when })} />
             </Card>
@@ -73,14 +75,17 @@ export function Editor({ all, rule, draft, onClose }: { all: All; rule?: Rule; d
                 <Field label={t('editor.name')}>{(id) => <Input id={id} maxLength={80} value={wish.name} placeholder={t('editor.name_like')} onChange={(event) => change({ name: event.target.value })} />}</Field>
                 {rule && rule.by && <p className='autom-quiet'>{t('editor.yours')}</p>}
             </Card>
+            {owner?.children}
             {bad === undefined && <Wrong error={save.error} />}
             <div className='autom-ends autom-save'>
                 <Button isSecondary color='grey' onClick={leave}>
                     {t('cancel')}
                 </Button>
-                <Button isSecondary color='grey' disabled={!wish.steps.length} onClick={() => setTrying(true)}>
-                    {t('try.name')}
-                </Button>
+                {!owner && (
+                    <Button isSecondary color='grey' disabled={!wish.steps.length} onClick={() => setTrying(true)}>
+                        {t('try.name')}
+                    </Button>
+                )}
                 <Button isLoading={save.isPending} disabled={!wish.steps.length || !named} onClick={() => save.mutate()}>
                     {t('save')}
                 </Button>

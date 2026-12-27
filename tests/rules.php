@@ -198,7 +198,7 @@ try {
     $is('nor does the database', false, str_contains((string) DB::table('automation_rules')->where('id', $web)->value('steps'), 'example.com'));
 
     // Wrong input
-    foreach ([['name', $rule([$wait], name: ' ')], ['name', $rule([$wait], name: str_repeat('x', 81))], ['when', $rule([$wait], ['type' => 'later'])], ['steps', $rule([])], ['steps', $rule(array_fill(0, 16, $wait))], ['step', $rule([['type' => 'kill']])], ['rule', $rule([['type' => 'rule', 'rule' => 999999]])],
+    foreach ([['name', $rule([$wait], name: ' ')], ['name', $rule([$wait], name: str_repeat('x', 81))], ['when', $rule([$wait], ['type' => 'later'])], ['steps', $rule([])], ['steps', $rule(array_fill(0, 51, $wait))], ['step', $rule([['type' => 'kill']])], ['rule', $rule([['type' => 'rule', 'rule' => 999999]])],
         ['over', $rule([$wait], ['type' => 'memory', 'over' => 101, 'minutes' => 5])], ['minutes', $rule([$wait], ['type' => 'empty', 'minutes' => 1])], ['hours', $rule([$wait], only: ['hours' => ['from' => '04:00', 'to' => '04:00'], 'zone' => 'UTC'])], ['limit', $rule([$wait], only: ['limit' => ['times' => 0, 'minutes' => 60, 'tell' => false]])]] as [$word, $body]) {
         $is("$word is refused", [422, $word], [$ask($admin, 'POST', '/rules', $body), $json('stop')]);
     }
@@ -455,7 +455,7 @@ try {
     }
     $ask($admin, 'GET', '/schedules');
     $copied = collect($json('schedules'))->first(fn (array $one): bool => $one['id'] === $odd->id);
-    $is('an endless pause', [true, 'steps'], [count($copied['rule']['steps']) <= 17, $copied['problem']]);
+    $is('an endless pause', [true, 'steps'], [count($copied['rule']['steps']) <= 52, $copied['problem']]);
     $is('its backup makes room as the panel does', true, $copied['rule']['steps'][0]['room']);
     $is('what the backup left out is said', ['logs', 'cache'], $copied['skips'] ?? null);
     $odd->delete();

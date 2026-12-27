@@ -1,4 +1,5 @@
-import { http, httpErrorToHuman, useCurrentServerRequired, type useExtensionTranslation } from '@pterodactyl/sdk';
+import { createContext, useContext } from 'react';
+import { http, httpErrorToHuman, useCurrentServer, type useExtensionTranslation } from '@pterodactyl/sdk';
 
 export type Zone = { zone: string };
 export type At = Zone &
@@ -18,7 +19,10 @@ export type Cond =
     | { type: 'players'; is: 'none' | 'atleast'; count?: number }
     | { type: Measure; is: 'over' | 'under'; percent: number }
     | { type: 'uptime'; is: 'over' | 'under'; minutes: number }
-    | { type: 'backup'; hours: number };
+    | { type: 'backup'; hours: number }
+    | { type: 'backups'; is: 'atleast' | 'fewer'; count: number }
+    | { type: 'file'; path: string; is: 'there' | 'missing' | 'over' | 'under'; mb?: number }
+    | { type: 'before'; is: 'worked' | 'failed' | 'skipped' };
 export interface Check {
     c: Cond;
     good: boolean | null;
@@ -33,7 +37,9 @@ export type When =
     | { type: 'backup'; result: 'done' | 'failed' }
     | { type: 'players'; at_least: number }
     | { type: 'offline'; minutes: number }
-    | { type: 'installed' };
+    | { type: 'installed' }
+    | { type: 'update'; of: 'build' | 'version'; tell: boolean }
+    | { type: 'idle'; minutes: number; cpu: number; net: number };
 export interface Only {
     state?: 'on' | 'off';
     hours?: { from: string; to: string };
@@ -44,14 +50,22 @@ export interface Only {
     check?: Cond[];
     limit?: { times: number; minutes: number; tell: boolean };
 }
-export type Step = { go_on: boolean } & (
+export interface Header {
+    name: string;
+    value: string;
+}
+/** `key` is only for the page and never saved. `again`: tried again when it fails. */
+export type Step = { key?: number; go_on: boolean; again?: { times: number; seconds: number } } & (
     | { type: 'command'; text: string }
     | { type: 'message'; text: string; with: string }
     | { type: 'start' }
     | { type: 'stop' | 'restart'; ahead: number; text?: string; with?: string }
     | { type: 'backup'; room: boolean }
     | { type: 'files'; folder: string; pattern: string; days: number; keep: number }
-    | { type: 'web'; method: 'GET' | 'POST'; url: string; body?: string }
+    | { type: 'web'; method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; url: string; body?: string; form?: 'json' | 'free'; headers?: Header[] }
+    | { type: 'write'; path: string; how: 'new' | 'add'; text: string }
+    | { type: 'copy' | 'move'; from: string; to: string; there: 'stop' | 'replace' }
+    | { type: 'upgrade'; to: 'build' | 'version' }
     | { type: 'mail'; to?: 'me' | 'owner'; text: string }
     | { type: 'wait'; seconds: number }
     | { type: 'rule'; rule: number }
@@ -88,12 +102,15 @@ export interface Log {
     checks?: Check[];
     /** Who was at work on the server, so that the step waited. */
     waited?: string;
+    /** How often it was tried again, and why. */
+    tries?: number;
+    last?: string;
 }
 export interface Run {
     id: number;
     rule: number;
     status: 'running' | 'done' | 'failed' | 'cancelled' | 'skipped';
-    why: { type: string; at?: string; line?: string; value?: number; name?: string; result?: string; checks?: Check[]; by?: string };
+    why: { type: string; at?: string; line?: string; value?: number; name?: string; result?: string; version?: string; before?: string; checks?: Check[]; by?: string };
     note: string | null;
     by: string;
     log: Log[];
@@ -115,6 +132,33 @@ export interface Rule extends Draft {
     last?: Run | null;
     /** Times that were left out on purpose and have not passed yet. */
     left_out?: string[];
+    /** Off, and on again by itself then. */
+    paused?: string | null;
+    /** It acts for whoever owns the server. */
+    given?: boolean;
+    ready?: { id: number; version: number; own: boolean } | null;
+}
+/** A ready rule of the panel's owner. */
+export interface Published extends Draft {
+    id: number;
+    about: string;
+    version: number;
+}
+/** The owner of the panel stops this server when nobody uses it. */
+export interface Rest {
+    at: number | null;
+    stay: number | null;
+    by: string | null;
+    may: boolean;
+    days: number;
+    minutes: number;
+    name: string;
+}
+export interface Newer {
+    old?: boolean;
+    now?: string;
+    said?: string;
+    why?: string;
 }
 export interface Limits {
     rules: number;
@@ -123,6 +167,8 @@ export interface Limits {
     days: number;
     console: boolean;
     actions: StepType[];
+    /** Steps a rule may have. */
+    steps: number;
     /** The number of rules comes from the server's plan. */
     planned: boolean;
     /** Actions, and "console", the server's plan leaves out: not offered. */
@@ -134,7 +180,12 @@ export interface All {
     rules: Rule[];
     limits: Limits;
     rights: string[];
-    knows: { chat: boolean; players: boolean; memory: boolean; disk: boolean; cpu: boolean };
+    knows: { chat: boolean; players: boolean; memory: boolean; disk: boolean; cpu: boolean; versions: boolean };
+    ready: Published[];
+    rest: Rest | null;
+    update: { way: 'steam' | 'minecraft' | 'none'; seen: Partial<Record<'build' | 'version', Newer>> | null };
+    /** The page of the panel's owner, where no server is there to be asked. */
+    owner?: boolean;
     missed_lines: string | null;
 }
 export interface Tried {
@@ -153,6 +204,7 @@ export interface Tried {
     host?: string;
     name?: string;
     seconds?: number;
+    over?: boolean;
     steps?: Tried[];
 }
 export interface Trial {
@@ -180,7 +232,7 @@ export interface PanelSchedule {
 }
 
 /** What the panel asks for before a person may have a rule do this. */
-export const rightsOf = (step: { type: StepType; ahead?: number; room?: boolean }): string[] => {
+export const rightsOf = (step: { type: StepType; ahead?: number; room?: boolean; there?: string }): string[] => {
     const own: Partial<Record<StepType, string[]>> = {
         command: ['control.console'],
         message: ['control.console'],
@@ -189,17 +241,29 @@ export const rightsOf = (step: { type: StepType; ahead?: number; room?: boolean 
         restart: ['control.restart'],
         backup: ['backup.create'],
         files: ['file.read', 'file.delete'],
+        write: ['file.read', 'file.create', 'file.update'],
+        copy: ['file.read', 'file.create', 'file.update'],
+        move: ['file.read', 'file.update'],
+        upgrade: ['ext.versions.change'],
     };
-    return [...(own[step.type] ?? []), ...(step.ahead ? ['control.console'] : []), ...(step.room ? ['backup.delete'] : [])];
+    return [...(own[step.type] ?? []), ...(step.ahead ? ['control.console'] : []), ...(step.room ? ['backup.delete'] : []), ...(step.there === 'replace' ? ['file.delete'] : [])];
 };
+
+/** Steps where doing it twice comes to the same as doing it once. The panel decides; this only shows the choice. */
+export const repeats = (step: Step) => ['start', 'stop', 'backup', 'files', 'copy', 'move', 'upgrade'].includes(step.type) || (step.type === 'write' && step.how === 'new') || (step.type === 'web' && ['GET', 'PUT', 'DELETE'].includes(step.method));
+
+/** "In a server" or "for the owner of the panel": the same forms ask at another address then. */
+export const Owner = createContext(false);
 
 const long = { timeout: 45_000 };
 
 export function useApi() {
-    const { uuid } = useCurrentServerRequired().attributes;
-    const at = `/api/client/servers/${uuid}/extensions/automation`;
+    const owner = useContext(Owner);
+    const uuid = useCurrentServer()?.attributes.uuid ?? 'owner';
+    const at = owner ? '/api/admin/extensions/automation' : `/api/client/servers/${uuid}/extensions/automation`;
     return {
-        key: (...rest: (string | number)[]) => ['automation', uuid, ...rest],
+        owner,
+        key: (...rest: (string | number)[]) => ['automation', owner ? 'owner' : uuid, ...rest],
         get: async <T>(path: string) => (await http.get<T>(at + path, long)).data,
         post: async <T = unknown>(path: string, body: object = {}) => (await http.post<T>(at + path, body, long)).data,
         put: async <T = unknown>(path: string, body: object) => (await http.put<T>(at + path, body, long)).data,

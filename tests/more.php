@@ -67,8 +67,8 @@ try {
     $branch = fn (array $if, array $then, array $else = []): array => ['type' => 'branch', 'match' => 'all', 'if' => $if, 'then' => $then, 'else' => $else];
     is('a branch in a branch', 'branch_deep', $refused(fn () => Shape::steps([$branch([$offline], [$branch([$offline], [$wait(5)])])])));
     is('a branch without a first side', 'branch_empty', $refused(fn () => Shape::steps([$branch([$offline], [])])));
-    is('sixteen steps over both sides', 'taken', $refused(fn () => Shape::steps([$branch([$offline], array_fill(0, 7, $wait(5)), array_fill(0, 7, $wait(5)))])));
-    is('too many over both sides', false, $refused(fn () => Shape::steps([$branch([$offline], array_fill(0, 8, $wait(5)), array_fill(0, 8, $wait(5)))])) === 'taken');
+    is('fifty steps over both sides', 'taken', $refused(fn () => Shape::steps([$branch([$offline], array_fill(0, 25, $wait(5)), array_fill(0, 24, $wait(5)))])));
+    is('too many over both sides', false, $refused(fn () => Shape::steps([$branch([$offline], array_fill(0, 25, $wait(5)), array_fill(0, 25, $wait(5)))])) === 'taken');
     is('flat', ['if', 'wait', 'jump', 'wait', 'wait'], array_column(Shape::flat(Shape::steps([$branch([$offline], [$wait(5)], [$wait(6)]), $wait(7)])), 'type'));
 
     // Yes, no and not known.

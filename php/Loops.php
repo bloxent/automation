@@ -22,9 +22,9 @@ final class Loops
 
     /** What a step can bring about, by what a rule waits for. */
     private const array CAUSES = [
-        'on' => ['start', 'restart', 'command'], 'off' => ['stop', 'restart', 'command'], 'offline' => ['stop', 'command'],
-        'console' => ['start', 'restart', 'stop', 'command', 'message'], 'backup' => ['backup'],
-        'empty' => ['start', 'restart'], 'players' => ['start', 'restart'], 'installed' => [],
+        'on' => ['start', 'restart', 'command', 'upgrade'], 'off' => ['stop', 'restart', 'command', 'upgrade'], 'offline' => ['stop', 'command'], 'idle' => ['start', 'restart'],
+        'console' => ['start', 'restart', 'stop', 'command', 'message', 'upgrade'], 'backup' => ['backup'],
+        'empty' => ['start', 'restart'], 'players' => ['start', 'restart'], 'installed' => [], 'update' => ['upgrade'],
     ];
 
     /** Rules the chain has room for: every rule of a server, as often as it may stand there. */

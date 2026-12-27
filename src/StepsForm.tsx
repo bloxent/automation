@@ -1,20 +1,258 @@
-import { Button, bytesToString, Input, Select, Switch, TextArea } from '@pterodactyl/sdk';
-import { useMutation } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
-import { useEffect, useRef } from 'react';
-import { rightsOf, useApi, type All, type OldFiles, type Step, type StepType, type When } from './api';
+import { Button, Select, Switch } from '@pterodactyl/sdk';
+import { ArrowDown, ArrowUp, ChevronDown, GripVertical, Trash2 } from 'lucide-react';
+import { createContext, useContext, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { repeats, rightsOf, type All, type Step, type StepType, type When } from './api';
 import { Conditions } from './conditions';
+import { find, fresh, inList, next, places, put, type Place } from './order';
+import { usePhrases } from './phrases';
+import { StepFields } from './StepFields';
 import { every } from './tree';
-import { Field, Picks, Plain, Risk, useEmpty, Wrong } from './ui';
-import { apart, exactly, span, useWords } from './words';
+import { Field, Picks, Plain, Risk, Wrong } from './ui';
+import { first, span, useWords } from './words';
 
-type Of<T extends StepType> = Extract<Step, { type: T }>;
-const types: StepType[] = ['command', 'message', 'start', 'stop', 'restart', 'backup', 'files', 'web', 'mail', 'wait', 'await', 'branch', 'rule'];
-const most = 15;
+const types: StepType[] = ['command', 'message', 'start', 'stop', 'restart', 'backup', 'upgrade', 'files', 'write', 'copy', 'move', 'web', 'mail', 'wait', 'await', 'branch', 'rule'];
+const waits = [30, 60, 300, 900];
 
-/** `inside`: the steps of one side of a branch, which holds no other branch. `room`: how many more the whole rule can take. */
-export function StepsForm({ all, self, when, steps, bad, onChange, inside, room = most - every(steps).length }: { all: All; self?: number; when: When; steps: Step[]; bad: { place: number; error: unknown } | null; onChange: (steps: Step[]) => void; inside?: boolean; room?: number }) {
+interface Tree {
+    all: All;
+    self?: number;
+    when: When;
+    steps: Step[];
+    bad: { place: number; error: unknown } | null;
+    room: number;
+    open: number | null;
+    held: number | null;
+    setOpen: (key: number | null) => void;
+    onChange: (steps: Step[]) => void;
+    grab: (event: PointerEvent, key: number) => void;
+    step: (key: number, by: 1 | -1) => void;
+}
+const Tree = createContext<Tree>(null as unknown as Tree);
+
+/** The steps as the list a person reads, each opened where it stands, and put in order by dragging, with the arrow keys or with the arrows of an open one. */
+export function StepsForm({ all, self, when, steps, bad, onChange }: { all: All; self?: number; when: When; steps: Step[]; bad: { place: number; error: unknown } | null; onChange: (steps: Step[]) => void }) {
     const { t } = useWords();
+    const [open, setOpen] = useState<number | null>(null);
+    const [said, setSaid] = useState('');
+    const [held, setHeld] = useState<number | null>(null);
+    const [gap, setGap] = useState<{ top: number; from: number; to: number } | null>(null);
+    const root = useRef<HTMLDivElement>(null);
+    const focus = useRef<number | null>(null);
+    const stop = useRef<(() => void) | null>(null);
+    useEffect(() => () => stop.current?.(), []);
+    useEffect(() => {
+        const wrong = bad && steps[bad.place]?.key;
+        if (wrong) setOpen(wrong);
+    }, [bad?.error]);
+    useEffect(() => {
+        if (focus.current === null) return;
+        document.getElementById(`autom-grip-${focus.current}`)?.focus();
+        focus.current = null;
+    }, [steps]);
+
+    const move = (key: number, to: Place) => {
+        const after = put(steps, key, to);
+        if (after === steps) return;
+        const now = find(after, key);
+        onChange(after);
+        if (now) setSaid(t('steps.moved', { number: now.at + 1, where: now.list === '' ? '' : t(now.list.endsWith('then') ? 'steps.in_then' : 'steps.in_else') }));
+    };
+
+    /** The places are measured once, when it is picked up: while it is held only the held one and the line move. */
+    const grab = (event: PointerEvent, key: number) => {
+        const from = find(steps, key);
+        const box = root.current;
+        const row = box?.querySelector<HTMLElement>(`[data-step="${key}"]`);
+        if (!from || !box || !row || event.button !== 0) return;
+        event.preventDefault();
+        const grip = event.currentTarget as HTMLElement;
+        grip.focus();
+        grip.setPointerCapture(event.pointerId);
+        const outer = box.getBoundingClientRect();
+        const rtl = getComputedStyle(box).direction === 'rtl';
+        const top = outer.top + window.scrollY;
+        const measured = places(steps, from.step).flatMap((place) => {
+            const list = box.querySelector<HTMLElement>(`[data-list="${place.list}"]`);
+            if (!list) return [];
+            const rows = list.querySelectorAll<HTMLElement>(':scope > [data-step]');
+            const at = rows[place.at]?.getBoundingClientRect();
+            const before = rows[place.at - 1]?.getBoundingClientRect();
+            const inside = list.getBoundingClientRect();
+            const y = at && before ? (at.top + before.bottom) / 2 : at ? at.top - 4 : before ? before.bottom + 4 : inside.top + inside.height / 2;
+            return [{ place, y: y + window.scrollY, from: rtl ? outer.right - inside.right : inside.left - outer.left, to: rtl ? inside.left - outer.left : outer.right - inside.right }];
+        });
+        const start = event.clientY + window.scrollY;
+        let pointer = event.clientY;
+        let moved = false;
+        let target: (typeof measured)[number] | undefined;
+        let frame = 0;
+        const draw = () => {
+            const y = pointer + window.scrollY;
+            moved ||= Math.abs(y - start) > 4;
+            if (moved) {
+                setHeld(key);
+                row.style.transform = `translateY(${y - start}px)`;
+                target = measured.reduce((best, one) => (Math.abs(one.y - y) < Math.abs(best.y - y) ? one : best), measured[0]!);
+                setGap({ top: target.y - top, from: target.from, to: target.to });
+                const by = pointer < 80 ? -8 : pointer > window.innerHeight - 80 ? 8 : 0;
+                if (by) window.scrollBy(0, by);
+            }
+            frame = requestAnimationFrame(draw);
+        };
+        const end = (drop: boolean) => {
+            stop.current = null;
+            cancelAnimationFrame(frame);
+            grip.removeEventListener('pointermove', follow);
+            grip.removeEventListener('pointerup', up);
+            grip.removeEventListener('pointercancel', cancel);
+            window.removeEventListener('keydown', escape, true);
+            row.style.transform = '';
+            setHeld(null);
+            setGap(null);
+            if (drop && moved && target) move(key, target.place);
+        };
+        const follow = (event: globalThis.PointerEvent) => void (pointer = event.clientY);
+        const up = () => end(true);
+        const cancel = () => end(false);
+        const escape = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.stopPropagation();
+            end(false);
+        };
+        grip.addEventListener('pointermove', follow);
+        grip.addEventListener('pointerup', up);
+        grip.addEventListener('pointercancel', cancel);
+        window.addEventListener('keydown', escape, true);
+        stop.current = cancel;
+        frame = requestAnimationFrame(draw);
+    };
+    const step = (key: number, by: 1 | -1) => {
+        const to = next(steps, key, by);
+        if (!to) return;
+        if (document.activeElement?.id === `autom-grip-${key}`) focus.current = key;
+        move(key, to);
+    };
+    const most = all.limits.steps;
+    const room = most - every(steps).length;
+    return (
+        <Tree.Provider value={{ all, self, when, steps, bad, room, open, held, setOpen, onChange, grab, step }}>
+            <div ref={root} className='autom-form autom-order' data-held={held !== null || undefined}>
+                {steps.length > 0 && <Rows steps={steps} list='' />}
+                {steps.length > 1 && <p className='autom-quiet'>{t('steps.order')}</p>}
+                {gap && <span aria-hidden className='autom-gap' style={{ top: gap.top, insetInlineStart: gap.from, insetInlineEnd: gap.to }} />}
+                {room > 0 ? <Add list='' empty={!steps.length} /> : <p className='autom-quiet'>{t('steps.full', { count: most })}</p>}
+                <p className='autom-hidden' role='status'>
+                    {said}
+                </p>
+            </div>
+        </Tree.Provider>
+    );
+}
+
+function Rows({ steps, list }: { steps: Step[]; list: string }) {
+    return (
+        <ol className='autom-steps' data-list={list}>
+            {steps.map((step, place) => (
+                <Row key={step.key} step={step} place={place} count={steps.length} list={list} />
+            ))}
+        </ol>
+    );
+}
+
+function Row({ step, place, count, list }: { step: Step; place: number; count: number; list: string }) {
+    const { t, locale } = useWords();
+    const { all, self, when, steps, bad, open, held, setOpen, onChange, grab, step: go } = useContext(Tree);
+    const say = usePhrases(all.rules);
+    const key = step.key!;
+    const wrong = list === '' && bad?.place === place;
+    const shown = open === key;
+    const change = (after: Step) => onChange(inList(steps, list, (some) => some.map((one) => (one.key === key ? after : one))));
+    const title = first(step.type === 'branch' ? t('outline.if', { what: say.conds(step.if, step.match) }) : blank(step) ? t(`act.${step.type}`) : say.step(step, list === '' && place === 0 ? when : undefined), locale);
+    const switches = (one: Step, depth = 0): boolean =>
+        one.type === 'stop' || one.type === 'restart' || one.type === 'upgrade' || (one.type === 'rule' && depth < 3 && !!all.rules.find((rule) => rule.id === one.rule)?.steps.some((inside) => every([inside]).some((each) => switches(each, depth + 1))));
+    const goes = (place < count - 1 || step.type === 'await') && step.type !== 'wait' && step.type !== 'branch';
+    return (
+        <li className='autom-step' data-step={key} data-bad={wrong || undefined} data-held={held === key || undefined}>
+            <div className='autom-step-head'>
+                <button
+                    type='button'
+                    id={`autom-grip-${key}`}
+                    className='autom-plain autom-grip'
+                    aria-label={t('steps.grip', { number: place + 1, what: title })}
+                    title={t('steps.order')}
+                    onPointerDown={(event) => grab(event, key)}
+                    onKeyDown={(event) => {
+                        const by = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+                        if (!by) return;
+                        event.preventDefault();
+                        go(key, by);
+                    }}
+                >
+                    <GripVertical aria-hidden />
+                </button>
+                <button type='button' className='autom-step-name' aria-expanded={shown} onClick={() => setOpen(shown ? null : key)}>
+                    <span className='autom-step-number'>{place + 1}</span>
+                    <span className='autom-step-title'>{title}</span>
+                    <ChevronDown aria-hidden />
+                </button>
+                <Plain label={t('steps.away')} onClick={() => onChange(inList(steps, list, (some) => some.filter((one) => one.key !== key)))}>
+                    <Trash2 aria-hidden />
+                </Plain>
+            </div>
+            {shown && (
+                <div className='autom-step-form autom-in'>
+                    {step.type === 'branch' ? (
+                        <Conditions all={all} before={list !== '' || place > 0} match={step.match} check={step.if} onChange={(match, check) => change({ ...step, match, if: check })} />
+                    ) : (
+                        <StepFields step={step} all={all} before={list !== '' || place > 0} others={all.rules.filter((rule) => rule.id !== self)} onChange={change} />
+                    )}
+                    {repeats(step) && (
+                        <>
+                            <Switch label={t('retry.name')} checked={!!step.again} onChange={(on) => change({ ...step, again: on ? { times: 3, seconds: 60 } : undefined })} />
+                            {step.again && (
+                                <div className='autom-fields'>
+                                    <Field label={t('retry.times')}>{(id) => <Select id={id} value={step.again!.times} options={[1, 2, 3, 4, 5].map((value) => ({ value, label: String(value) }))} onChange={(times) => change({ ...step, again: { ...step.again!, times: Number(times) } })} />}</Field>
+                                    <Field label={t('retry.after')}>{(id) => <Select id={id} value={step.again!.seconds} options={waits.map((value) => ({ value, label: span(value, locale) }))} onChange={(seconds) => change({ ...step, again: { ...step.again!, seconds: Number(seconds) } })} />}</Field>
+                                </div>
+                            )}
+                        </>
+                    )}
+                    {goes && <Switch label={t(step.type === 'await' ? 'steps.go_anyway' : 'steps.go_on')} checked={step.go_on} onChange={(go_on) => change({ ...step, go_on })} />}
+                    <div className='autom-step-ends'>
+                        <Plain label={t('steps.up')} disabled={!next(steps, key, -1)} onClick={() => go(key, -1)}>
+                            <ArrowUp aria-hidden />
+                        </Plain>
+                        <Plain label={t('steps.down')} disabled={!next(steps, key, 1)} onClick={() => go(key, 1)}>
+                            <ArrowDown aria-hidden />
+                        </Plain>
+                        <Button size='small' isSecondary color='grey' onClick={() => setOpen(null)}>
+                            {t('steps.close')}
+                        </Button>
+                    </div>
+                </div>
+            )}
+            {when.type === 'console' && switches(step) && <Risk>{t('hints.risk')}</Risk>}
+            {step.type === 'branch' &&
+                (['then', 'else'] as const).map((side) => (
+                    <section key={side} className='autom-side' aria-label={t(`branch.${side}`)}>
+                        <p className='autom-label'>{t(`branch.${side}`)}</p>
+                        {step[side].length ? <Rows steps={step[side]} list={`${key}/${side}`} /> : <p className='autom-empty autom-quiet' data-list={`${key}/${side}`}>{t('steps.empty')}</p>}
+                        <Add list={`${key}/${side}`} inside />
+                    </section>
+                ))}
+            {wrong && <Bad error={bad.error} />}
+        </li>
+    );
+}
+
+/** Nothing written yet: then a sentence about it would have a hole. */
+const blank = (step: Step) => ('text' in step && step.type !== 'write' && step.type !== 'stop' && step.type !== 'restart' && !step.text) || (step.type === 'web' && !step.url) || (step.type === 'write' && !step.path) || ((step.type === 'copy' || step.type === 'move') && (!step.from || !step.to));
+
+function Add({ list, inside, empty }: { list: string; inside?: boolean; empty?: boolean }) {
+    const { t } = useWords();
+    const { all, self, when, steps, room, setOpen, onChange } = useContext(Tree);
+    const [asked, setAsked] = useState(false);
     const others = all.rules.filter((rule) => rule.id !== self);
     const go = { go_on: false };
     const say = 'say {text}';
@@ -26,69 +264,40 @@ export function StepsForm({ all, self, when, steps, bad, onChange, inside, room 
         restart: () => ({ type: 'restart', ahead: 5, text: t('texts.restart'), with: say, ...go }),
         backup: () => ({ type: 'backup', room: false, ...go }),
         files: () => ({ type: 'files', folder: 'logs', pattern: '*.log.gz', days: 14, keep: 5, ...go }),
+        write: () => ({ type: 'write', path: '', how: 'new', text: '', ...go }),
+        copy: () => ({ type: 'copy', from: '', to: '', there: 'stop', ...go }),
+        move: () => ({ type: 'move', from: '', to: '', there: 'stop', ...go }),
+        upgrade: () => ({ type: 'upgrade', to: 'build', ...go }),
         web: () => ({ type: 'web', method: 'POST', url: '', body: '', ...go }),
-        mail: () => ({ type: 'mail', to: 'me', text: '', ...go }),
+        mail: () => ({ type: 'mail', to: all.owner ? 'owner' : 'me', text: when.type === 'update' ? t('texts.update') : '', ...go }),
         wait: () => ({ type: 'wait', seconds: 60, ...go }),
         rule: () => ({ type: 'rule', rule: others[0]!.id, ...go }),
         await: () => ({ type: 'await', match: 'all', if: [all.knows.players ? { type: 'players', is: 'none' } : { type: 'state', is: 'off' }], minutes: 30, ...go }),
         branch: () => ({ type: 'branch', match: 'all', if: [{ type: 'state', is: 'on' }], then: [], else: [], ...go }),
     };
     const no = (type: StepType) => (!all.limits.actions.includes(type) ? t('ready.no_action') : rightsOf({ type }).some((right) => !all.rights.includes(right)) ? t('ready.no_right') : type === 'rule' && !others.length ? t('hints.no_rules') : undefined);
-    const switches = (step: Step, depth = 0): boolean =>
-        step.type === 'stop' || step.type === 'restart' || (step.type === 'branch' && [...step.then, ...step.else].some((one) => switches(one, depth))) || (step.type === 'rule' && depth < 3 && !!all.rules.find((rule) => rule.id === step.rule)?.steps.some((one) => switches(one, depth + 1)));
-    const move = (from: number, to: number) => {
-        const next = [...steps];
-        next.splice(to, 0, ...next.splice(from, 1));
-        onChange(next);
-    };
+    const offered = types.filter((type) => !all.limits.withheld.includes(type) && !(inside && type === 'branch') && !(type === 'upgrade' && !all.knows.versions) && !(type === 'rule' && all.owner) && !(when.type === 'update' && when.tell && type !== 'mail'));
+    if (room <= 0) return null;
+    if (inside && !asked)
+        return (
+            <button type='button' className='autom-link autom-add-link' onClick={() => setAsked(true)}>
+                {t('steps.add')}
+            </button>
+        );
     return (
-        <div className='autom-form'>
-            {steps.length > 0 && (
-                <ol className='autom-steps'>
-                    {steps.map((step, place) => (
-                        <li key={place} className='autom-step' data-bad={bad?.place === place || undefined}>
-                            <div className='autom-step-head'>
-                                <span className='autom-step-number'>{place + 1}</span>
-                                <h3>{t(`act.${step.type}`)}</h3>
-                                <Plain label={t('steps.up')} disabled={place === 0} onClick={() => move(place, place - 1)}>
-                                    <ArrowUp aria-hidden />
-                                </Plain>
-                                <Plain label={t('steps.down')} disabled={place === steps.length - 1} onClick={() => move(place, place + 1)}>
-                                    <ArrowDown aria-hidden />
-                                </Plain>
-                                <Plain label={t('steps.away')} onClick={() => onChange(steps.filter((_, other) => other !== place))}>
-                                    <Trash2 aria-hidden />
-                                </Plain>
-                            </div>
-                            {step.type === 'branch' ? (
-                                <>
-                                    <p className='autom-label'>{t('branch.if')}</p>
-                                    <Conditions all={all} match={step.match} check={step.if} onChange={(match, check) => onChange(steps.map((one, other) => (other === place ? { ...step, match, if: check } : one)))} />
-                                    {(['then', 'else'] as const).map((side) => (
-                                        <section key={side} className='autom-side' aria-label={t(`branch.${side}`)}>
-                                            <p className='autom-label'>{t(`branch.${side}`)}</p>
-                                            <StepsForm inside room={room} all={all} self={self} when={when} steps={step[side]} bad={null} onChange={(next) => onChange(steps.map((one, other) => (other === place ? { ...step, [side]: next } : one)))} />
-                                        </section>
-                                    ))}
-                                </>
-                            ) : (
-                                <One step={step} all={all} others={others} onChange={(next) => onChange(steps.map((one, other) => (other === place ? next : one)))} />
-                            )}
-                            {when.type === 'console' && switches(step) && <Risk>{t('hints.risk')}</Risk>}
-                            {((steps.length > 1 && place < steps.length - 1) || step.type === 'await') && step.type !== 'wait' && step.type !== 'branch' && <Switch label={t(step.type === 'await' ? 'steps.go_anyway' : 'steps.go_on')} checked={step.go_on} onChange={(go_on) => onChange(steps.map((one, other) => (other === place ? { ...one, go_on } : one)))} />}
-                            {bad?.place === place && <Bad error={bad.error} />}
-                        </li>
-                    ))}
-                </ol>
-            )}
-            {room > 0 ? (
-                <div className='autom-add'>
-                    <p className='autom-label'>{t(steps.length ? 'steps.more' : 'steps.first')}</p>
-                    <Picks label={t('steps.first')} picked={[]} options={types.filter((type) => !all.limits.withheld.includes(type) && !(inside && type === 'branch')).map((type) => ({ value: type, label: t(type === 'mail' && all.bot ? 'act.mail_zrzur' : `act.${type}`), disabled: !!no(type), why: no(type) }))} onPick={(type) => onChange([...steps, make[type]()])} />
-                </div>
-            ) : (
-                <p className='autom-quiet'>{t('steps.full', { count: most })}</p>
-            )}
+        <div className='autom-add'>
+            <p className='autom-label'>{t(empty || inside ? 'steps.first' : 'steps.more')}</p>
+            <Picks
+                label={t('steps.first')}
+                picked={[]}
+                options={offered.map((type) => ({ value: type, label: t(type === 'mail' && all.bot ? 'act.mail_zrzur' : `act.${type}`), disabled: !!no(type), why: no(type) }))}
+                onPick={(type) => {
+                    const step = fresh(make[type]());
+                    onChange(inList(steps, list, (some) => [...some, step]));
+                    setOpen(step.key!);
+                    setAsked(false);
+                }}
+            />
         </div>
     );
 }
@@ -100,146 +309,5 @@ function Bad({ error }: { error: unknown }) {
         <div ref={at}>
             <Wrong error={error} />
         </div>
-    );
-}
-
-function One({ step, all, others, onChange }: { step: Step; all: All; others: All['rules']; onChange: (step: Step) => void }) {
-    const { t, locale } = useWords();
-    const empty = useEmpty('text' in step ? (step.text ?? '') : '');
-    switch (step.type) {
-        case 'command':
-            return <Field wide label={t('fields.command')} help={t('hints.command')} wrong={empty.wrong}>{(id, about) => <Input {...empty.props} id={id} aria-describedby={about} className='autom-code' dir='ltr' spellCheck={false} autoCapitalize='off' maxLength={500} value={step.text} onChange={(event) => onChange({ ...step, text: event.target.value })} />}</Field>;
-        case 'message':
-            return (
-                <>
-                    <Field wide label={t('fields.message')} wrong={empty.wrong}>{(id) => <Input {...empty.props} id={id} maxLength={300} value={step.text} onChange={(event) => onChange({ ...step, text: event.target.value })} />}</Field>
-                    <How value={step.with} onChange={(text) => onChange({ ...step, with: text })} />
-                </>
-            );
-        case 'start':
-            return <p className='autom-quiet'>{t('hints.start')}</p>;
-        case 'stop':
-        case 'restart': {
-            const warns = all.rights.includes('control.console');
-            return (
-                <>
-                    <div className='autom-fields'>
-                        <Field label={t('fields.ahead')}>
-                            {(id) => (
-                                <Select
-                                    id={id}
-                                    value={step.ahead}
-                                    options={[0, ...(warns ? [1, 5, 10, 15, 30] : [])].map((minutes) => ({ value: minutes, label: minutes ? span(minutes * 60, locale) : t('fields.at_once') }))}
-                                    onChange={(ahead) => onChange({ ...step, ahead: Number(ahead), text: step.text || t(`texts.${step.type}`), with: step.with || 'say {text}' })}
-                                />
-                            )}
-                        </Field>
-                        {step.ahead > 0 && <Field wide label={t('fields.message')} help={t('hints.countdown')} wrong={empty.wrong}>{(id, about) => <Input {...empty.props} id={id} aria-describedby={about} maxLength={300} value={step.text ?? ''} onChange={(event) => onChange({ ...step, text: event.target.value })} />}</Field>}
-                    </div>
-                    {step.ahead > 0 && <How value={step.with ?? ''} onChange={(text) => onChange({ ...step, with: text })} />}
-                    {step.type === 'restart' && <p className='autom-quiet'>{t('hints.restart')}</p>}
-                </>
-            );
-        }
-        case 'backup':
-            return (
-                <>
-                    <p className='autom-quiet'>{t('hints.backup')}</p>
-                    <Switch label={t('fields.room')} description={t('hints.room')} disabled={!step.room && !all.rights.includes('backup.delete')} checked={step.room} onChange={(room) => onChange({ ...step, room })} />
-                </>
-            );
-        case 'files':
-            return <Files step={step} may={rightsOf(step).every((right) => all.rights.includes(right))} onChange={onChange} />;
-        case 'web':
-            return (
-                <>
-                    <Field wide label={t('fields.url')} help={t('hints.url')}>{(id, about) => <Input id={id} aria-describedby={about} type='url' dir='ltr' placeholder='https://' maxLength={1000} value={step.url} onChange={(event) => onChange({ ...step, url: event.target.value })} />}</Field>
-                    <Picks one label={t('fields.method')} picked={[step.method]} options={(['POST', 'GET'] as const).map((value) => ({ value, label: t(`fields.${value.toLowerCase()}`) }))} onPick={(method) => onChange({ ...step, method })} />
-                    {step.method === 'POST' && <Field wide label={t('fields.body')} help={t('hints.body')}>{(id, about) => <TextArea id={id} aria-describedby={about} className='autom-code' dir='ltr' spellCheck={false} rows={3} maxLength={4000} placeholder='{"content": "{server}: {rule}"}' value={step.body ?? ''} onChange={(event) => onChange({ ...step, body: event.target.value })} />}</Field>}
-                </>
-            );
-        case 'mail':
-            return (
-                <>
-                    <Field label={t('fields.to_whom')}>{(id) => <Select id={id} value={step.to ?? 'me'} options={(['me', 'owner'] as const).map((value) => ({ value, label: t(`fields.to_${value}`) }))} onChange={(to) => onChange({ ...step, to: to === 'owner' ? 'owner' : 'me' })} />}</Field>
-                    <Field wide label={t('fields.mail')} help={t(all.bot ? 'hints.mail_zrzur' : 'hints.mail')} wrong={empty.wrong}>{(id, about) => <TextArea {...empty.props} id={id} aria-describedby={about} rows={3} maxLength={1000} value={step.text} onChange={(event) => onChange({ ...step, text: event.target.value })} />}</Field>
-                </>
-            );
-        case 'wait':
-            return (
-                <div className='autom-fields'>
-                    <Field label={t('fields.wait')}>{(id) => <Select id={id} value={step.seconds} options={[...new Set([10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, step.seconds])].sort((a, b) => a - b).map((seconds) => ({ value: seconds, label: span(seconds, locale) }))} onChange={(seconds) => onChange({ ...step, seconds: Number(seconds) })} />}</Field>
-                </div>
-            );
-        case 'await':
-            return (
-                <>
-                    <p className='autom-quiet'>{t('hints.await')}</p>
-                    <Conditions all={all} match={step.match} check={step.if} onChange={(match, check) => onChange({ ...step, match, if: check })} />
-                    <div className='autom-fields'>
-                        <Field label={t('fields.at_most')}>{(id) => <Select id={id} value={step.minutes} options={[...new Set([1, 5, 10, 15, 30, 60, 120, 240, step.minutes])].sort((a, b) => a - b).map((value) => ({ value, label: span(value * 60, locale) }))} onChange={(minutes) => onChange({ ...step, minutes: Number(minutes) })} />}</Field>
-                    </div>
-                </>
-            );
-        case 'branch':
-            return null;
-        case 'rule':
-            return <Field wide label={t('fields.rule')} help={t('hints.rule')}>{(id, about) => <Select id={id} aria-describedby={about} value={step.rule} options={others.map((rule) => ({ value: rule.id, label: rule.name }))} onChange={(rule) => onChange({ ...step, rule: Number(rule) })} />}</Field>;
-    }
-}
-
-/** Games say things in different ways; most take "say". */
-function How({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-    const { t } = useWords();
-    return (
-        <details className='autom-how'>
-            <summary>{t('fields.with')}</summary>
-            <Field label={t('fields.with_command')} help={t('hints.with')}>{(id, about) => <Input id={id} aria-describedby={about} className='autom-code' dir='ltr' spellCheck={false} maxLength={100} value={value} onChange={(event) => onChange(event.target.value)} />}</Field>
-        </details>
-    );
-}
-
-function Files({ step, may, onChange }: { step: Of<'files'>; may: boolean; onChange: (step: Step) => void }) {
-    const { t, locale } = useWords();
-    const api = useApi();
-    const look = useMutation({ mutationFn: () => api.post<OldFiles>('/files', { step }) });
-    const change = (part: Partial<Of<'files'>>) => {
-        look.reset();
-        onChange({ ...step, ...part });
-    };
-    const number = (text: string, least: number, most: number) => Math.min(most, Math.max(least, Math.trunc(Number(text)) || least));
-    return (
-        <>
-            <div className='autom-fields'>
-                <Field label={t('fields.folder')}>{(id) => <Input id={id} className='autom-code' dir='ltr' spellCheck={false} maxLength={200} value={step.folder} onChange={(event) => change({ folder: event.target.value })} />}</Field>
-                <Field label={t('fields.pattern')} help={t('hints.pattern')}>{(id, about) => <Input id={id} aria-describedby={about} className='autom-code' dir='ltr' spellCheck={false} maxLength={100} value={step.pattern} onChange={(event) => change({ pattern: event.target.value })} />}</Field>
-                <Field label={t('fields.days')}>{(id) => <Input id={id} type='number' inputMode='numeric' min={1} max={3650} defaultValue={step.days} onChange={(event) => change({ days: number(event.target.value, 1, 3650) })} />}</Field>
-                <Field label={t('fields.keep')}>{(id) => <Input id={id} type='number' inputMode='numeric' min={0} max={1000} defaultValue={step.keep} onChange={(event) => change({ keep: number(event.target.value, 0, 1000) })} />}</Field>
-            </div>
-            {may && (
-                <div>
-                    <Button size='small' isSecondary color='grey' isLoading={look.isPending} onClick={() => look.mutate()}>
-                        {t('files.look')}
-                    </Button>
-                </div>
-            )}
-            <Wrong error={look.error} />
-            {look.data && (
-                <div className='autom-in' aria-live='polite'>
-                    <p className='autom-quiet'>{look.data.files.length ? t('try.files', { count: look.data.files.length, size: apart(bytesToString(look.data.files.reduce((sum, file) => sum + file.size, 0))) }) : t('notes.no_files')}</p>
-                    {look.data.files.length > 0 && (
-                        <ul className='autom-names autom-long' tabIndex={0} aria-label={t('files.found')}>
-                            {look.data.files.map((file) => (
-                                <li key={file.name}>
-                                    <bdi>{file.name}</bdi>
-                                    <span className='autom-quiet'>{exactly(file.changed, locale)}</span>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                    {look.data.more > 0 && <p className='autom-quiet'>{t('files.more', { count: look.data.more })}</p>}
-                </div>
-            )}
-        </>
     );
 }

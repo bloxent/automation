@@ -85,7 +85,11 @@ function Tries({ steps, draft, rules, when, by }: { steps: Tried[]; draft?: Step
                                                 ? t('try.mail', { name: apart(step.name ?? '') })
                                                 : step.type === 'web'
                                                   ? t('try.web')
-                                                  : t('try.would')}
+                                                  : step.over
+                                                    ? t('try.over', { name: apart(step.name ?? '') })
+                                                    : step.type === 'upgrade'
+                                                      ? t('try.upgrade', { name: apart(step.name ?? '') })
+                                                      : t('try.would')}
                             </p>
                             {step.checks && <Checks checks={step.checks} />}
                             {step.names && (

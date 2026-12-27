@@ -20,7 +20,7 @@ export function useNote() {
 const helps: Record<string, string> = {
     off: 'start', node: 'wait', busy: 'wait', stopping: 'wait', backups_fast: 'wait', mails: 'wait', taken: 'wait', not_off: 'console', not_on: 'console', slow_on: 'console', rights: 'rights', no_person: 'rights',
     action: 'edit', rule: 'edit', deep: 'edit', no_folder: 'edit', crowded: 'edit', closed: 'edit', link: 'edit', outside: 'edit', backups_none: 'edit', backups_full: 'room', unsure: 'check', lost: 'check', answer: 'address', no_answer: 'address',
-    rule_busy: 'other', rule_failed: 'other', backup: 'backups', backup_slow: 'backups', unknown: 'admin',
+    rule_busy: 'other', rule_failed: 'other', no_file: 'edit', exists: 'edit', is_folder: 'edit', refused: 'edit', too_big: 'edit', upgrade: 'versions', upgrade_stop: 'versions', no_versions: 'admin', no_version: 'versions', source: 'wait', backup: 'backups', backup_slow: 'backups', unknown: 'admin',
 };
 export function useHelp() {
     const { t } = useWords();
@@ -93,8 +93,8 @@ function One({ run, open }: { run: Run; open: boolean }) {
     const runs = useServerPermission('ext.automation.run');
     const cancel = useMutation({ mutationFn: () => api.post(`/runs/${run.id}/cancel`), onError: (error) => toast.error(problem(error)), onSettled: () => queries.invalidateQueries({ queryKey: api.key('runs', run.rule) }) });
     const { why } = run;
-    const value = why.type === 'empty' || why.type === 'offline' ? span((why.value ?? 0) * 60, locale) : why.type === 'players' ? String(why.value ?? 0) : percent(why.value ?? 0, locale);
-    const reason = t(`why.${why.type}`, { when: why.at ? planned(why.at, locale, here()) : '', line: apart(why.line ?? ''), value, name: apart(why.type === 'hand' ? run.by : (why.name ?? '')) });
+    const value = why.type === 'empty' || why.type === 'offline' || why.type === 'idle' ? span((why.value ?? 0) * 60, locale) : why.type === 'players' ? String(why.value ?? 0) : percent(why.value ?? 0, locale);
+    const reason = t(`why.${why.type}`, { version: apart(why.version ?? ''), before: apart(why.before ?? ''), when: why.at ? planned(why.at, locale, here()) : '', line: apart(why.line ?? ''), value, name: apart(why.type === 'hand' ? run.by : (why.name ?? '')) });
     const took = run.finished ? (new Date(run.finished).getTime() - new Date(run.started).getTime()) / 1000 : 0;
     const head = (
         <span className='autom-run-head'>
@@ -158,7 +158,7 @@ function Done({ step, until }: { step: Log; until: string | null }) {
         step.name ? apart(step.name) : '',
         step.seconds ? (step.type === 'await' ? t('history.at_most', { span: span(step.seconds, locale) }) : span(step.seconds, locale)) : '',
         step.type === 'files' && step.count !== undefined ? t('try.files', { count: step.count, size: apart(bytesToString(step.bytes ?? 0)) }) : '',
-        step.type === 'backup' && step.bytes ? apart(bytesToString(step.bytes)) : '',
+        (step.type === 'backup' || step.type === 'write' || step.type === 'copy') && step.bytes ? apart(bytesToString(step.bytes)) : '',
         step.more ? t('files.more', { count: step.more }) : '',
     ].filter(Boolean);
     return (
@@ -173,6 +173,7 @@ function Done({ step, until }: { step: Log; until: string | null }) {
                 {about.length > 0 && <p className='autom-quiet'>{about.join(', ')}</p>}
                 {step.took && <p className='autom-quiet'>{t(`branch.took_${step.took}`)}</p>}
                 {step.waited && <p className='autom-quiet'>{t('history.waited', { who: t(`who.${step.waited}`) })}</p>}
+                {!!step.tries && <p className='autom-quiet'>{t('history.tries', { count: step.tries })}</p>}
                 {step.checks && <Checks checks={step.checks} />}
                 {step.note && <p className={step.status === 'failed' ? 'autom-wrong' : 'autom-quiet'}>{t(`notes.${step.note}`, { code: step.code ?? '' }) + (step.status === 'failed' ? help(step.note) : '')}</p>}
                 {step.status === 'running' && until && <p className='autom-quiet'>{t('history.until', { time: exactly(until, locale) })}</p>}

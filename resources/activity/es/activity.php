@@ -14,6 +14,11 @@ return [
             'cancel' => 'Paró la regla :name en marcha',
             'export' => 'Guardó reglas en un archivo: :count',
             'import' => 'Importó reglas: :count',
+            'pause' => 'Pausó la regla :name hasta :until',
+            'copy' => 'Copió la regla :name desde otro servidor',
+            'rest' => 'Detenido porque nadie lo usó durante :minutes minutos (:name)',
+            'stay' => 'Mantuvo el servidor encendido, horas: :count',
+            'unstay' => 'Ya no mantiene encendido el servidor',
         ],
     ],
 ];

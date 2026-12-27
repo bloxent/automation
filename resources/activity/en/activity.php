@@ -14,6 +14,11 @@ return [
             'cancel' => 'Stopped the rule :name while it ran',
             'export' => 'Saved rules as a file: :count',
             'import' => 'Took over rules: :count',
+            'pause' => 'Paused the rule :name until :until',
+            'copy' => 'Copied the rule :name from another server',
+            'rest' => 'Stopped because nobody used it for :minutes minutes (:name)',
+            'stay' => 'Kept the server on for hours: :count',
+            'unstay' => 'No longer keeps the server on',
         ],
     ],
 ];

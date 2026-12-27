@@ -26,4 +26,6 @@ return [
     'often_help' => 'For rules that answer to something that happens. One that runs more often is switched off, and the owner of the server gets a mail.',
     'days' => 'Keep the history, in days',
     'days_help' => 'No more than 200 entries of each rule.',
+    'action_handle' => 'Write, copy, move and rename files',
+    'action_upgrade' => 'Update the software of Minecraft servers (with the extension Versions)',
 ];

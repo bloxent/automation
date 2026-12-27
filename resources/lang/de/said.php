@@ -9,4 +9,5 @@ return [
     'stopped_rights' => 'Die Regel hat sich ausgeschaltet: :name darf auf diesem Server nicht mehr, was die Regel tut.',
     'stopped_often' => 'Die Regel hat sich ausgeschaltet, weil sie öfter als :count Mal in einer Stunde lief. Sieh nach, warum, bevor du sie wieder einschaltest.',
     'limit' => 'Die Regel hat ihre Grenze (:count) erreicht und tut vorerst nichts mehr.',
+    'rest' => 'Diesen Server scheint niemand zu benutzen, deshalb wird er in :count Min. gestoppt. Unter Automation kannst du ihn anlassen. (Regel des Panels: „:rule“)',
 ];

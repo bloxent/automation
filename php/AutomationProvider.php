@@ -10,10 +10,12 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Translation\FileLoader;
 use Pterodactyl\Events\Extensions\ExtensionRemoved;
+use Pterodactyl\Events\Server\Created;
 use Pterodactyl\Events\Server\OperationCompleted;
 use Pterodactyl\Extensions\ExtensionProvider;
 use Pterodactyl\Models\Backup;
 use Pterodactyl\Models\Server;
+use Pterodactyl\Models\User;
 use Pterodactyl\Services\Extensions\ExtensionSettingDefinition as Setting;
 use Pterodactyl\Services\Extensions\ExtensionSettingsDefinition;
 
@@ -41,6 +43,15 @@ final class AutomationProvider extends ExtensionProvider
         if (OwnRoutes::needed($this->id())) {
             $this->registerApiRoutes();
         }
+        // The warning above the console comes along with the panel's own answer, so that no page asks for it.
+        Along::with($this->id(), static fn (User $user, Server $server): ?array => ($rest = Rests::said($user, $server)) === null ? null : ['rest' => $rest]);
+        Event::listen(static function (Created $event): void {
+            rescue(static function () use ($event): void {
+                if (Ready::query()->where('on', true)->where('fresh', true)->exists()) {
+                    Giving::dispatch($event->server->id);
+                }
+            });
+        });
         $this->listenToServerOperations(self::operation(...));
         $this->registerSchedule(function (Schedule $schedule): void {
             // Nodes and games are never asked here: the schedules of all servers wait in this minute. The planner asks our tables and hands on.
@@ -50,13 +61,19 @@ final class AutomationProvider extends ExtensionProvider
             $schedule->call(static function (): void {
                 Looking::dispatch();
             })->everyMinute()->when(Eyes::waits(...))->name('automation:eyes')->withoutOverlapping(5);
+            $schedule->call(static function (): void {
+                Resting::dispatch();
+            })->everyMinute()->when(Rests::waits(...))->name('automation:rests')->withoutOverlapping(5);
+            $schedule->call(static function (): void {
+                Fetching::dispatch();
+            })->everyFiveMinutes()->when(Newer::waits(...))->name('automation:newer')->withoutOverlapping(5);
             // A minute of its own, so that the nightly work of all does not start at once.
             $schedule->call(Clock::tidy(...))->dailyAt(sprintf('04:%02d', crc32($this->id()) % 60))->when(Clock::old(...))->name('automation:tidy')->withoutOverlapping(60);
         });
         // The panel takes settings and rights back by itself, but not tables. The files are gone by then, so nothing of them is used here.
         Event::listen(static function (ExtensionRemoved $event): void {
             if ($event->identifier === 'automation') {
-                foreach (['servers', 'runs', 'rules'] as $table) {
+                foreach (['sleeps', 'quiet', 'rests', 'ready', 'servers', 'runs', 'rules'] as $table) {
                     Schema::dropIfExists("automation_$table");
                 }
                 DB::table('migrations')->where('migration', 'like', '%_create_automation_tables')->delete();

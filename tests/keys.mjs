@@ -13,17 +13,23 @@ for (const line of readFileSync('resources/lang/en/ui.php', 'utf8').split('\n'))
 const php = Object.fromEntries(readdirSync('php').map((name) => [name, readFileSync(`php/${name}`, 'utf8')]));
 const found = (text, pattern) => [...text.matchAll(pattern)].map(([, word]) => word);
 const refused = /(?:new Refused|Refused::class,)\s*\(?'(\w+)'/g;
-const types = ['command', 'message', 'start', 'stop', 'restart', 'backup', 'files', 'web', 'mail', 'wait', 'rule', 'await', 'branch'];
-const kinds = ['time', 'on', 'off', 'crash', 'cpu', 'memory', 'disk', 'console', 'empty', 'backup', 'players', 'offline', 'installed', 'hand', 'rule'];
+const types = ['command', 'message', 'start', 'stop', 'restart', 'backup', 'files', 'web', 'mail', 'wait', 'rule', 'await', 'branch', 'write', 'copy', 'move', 'upgrade'];
+const kinds = ['time', 'on', 'off', 'crash', 'cpu', 'memory', 'disk', 'console', 'empty', 'backup', 'players', 'offline', 'installed', 'hand', 'rule', 'idle', 'update'];
 const wanted = [
-    ...['Shape.php', 'Times.php', 'RulesController.php', 'Old.php'].flatMap((name) => found(php[name], refused)).map((one) => `stops.${one}`),
+    ...['Shape.php', 'Times.php', 'RulesController.php', 'Old.php', 'OwnerController.php', 'Ready.php', 'Rest.php', 'Scope.php', 'Spread.php'].flatMap((name) => found(php[name], refused)).map((one) => `stops.${one}`),
     ...found(php['Shape.php'], /, '(\w+)'(?:, (?:true|\[).*)?\)[;,+ ]/g).filter((one) => !['done', 'failed', 'POST', 'off'].includes(one)).map((one) => `stops.${one}`),
-    ...['Steps.php', 'Trial.php', 'Old.php', 'Web.php'].flatMap((name) => found(php[name], refused)).map((one) => `notes.${one}`),
+    ...['Steps.php', 'Trial.php', 'Old.php', 'Web.php', 'Handling.php', 'Paths.php', 'Newer.php'].flatMap((name) => found(php[name], refused)).map((one) => `notes.${one}`),
     ...found(php['Steps.php'] + php['Trial.php'], /(?:'note' => |note\(\$run, |'(?:failed)', |\? )'(\w+)'/g).map((one) => `notes.${one}`),
     ...found(php['Begin.php'], /(?:=> |return |\$note = |, |\? |: )'(suspended|busy|hours|limit|node|on|off|still|other|often|rights)'/g).map((one) => `notes.${one}`),
     ...[...readFileSync('src/History.tsx', 'utf8').match(/helps[^{]*\{([^}]*)\}/)[1].matchAll(/: '(\w+)'/g)].map(([, one]) => `help.${one}`),
+    ...['build', 'version'].flatMap((one) => [`when.update_${one}`, `pick.of_${one}`, `hints.upgrade_${one}`]),
+    ...['worked', 'failed', 'skipped'].flatMap((one) => [`cond.before_${one}`, `cond.before_${one}_pick`]),
+    ...['there', 'missing', 'over', 'under'].flatMap((one) => [`cond.file_${one}`, `cond.file_${one}_pick`]),
+    ...['look', 'stop', 'off'].flatMap((one) => [`idle.is_${one}`, `idle.mode_${one}`, `idle.help_${one}`]),
+    ...['busy', 'often', 'node'].map((one) => `idle.note_${one}`),
+    'notes.reading',
     'notes.missed', 'notes.lost', 'notes.some', 'notes.action',
-    ...types.flatMap((one) => [`act.${one}`, `does.${one}`]),
+    ...types.flatMap((one) => [`act.${one}`, ...({ write: ['write_new', 'write_add'], upgrade: ['upgrade_build', 'upgrade_version'] }[one] ?? [one]).map((each) => `does.${each}`)]),
     ...kinds.map((one) => `why.${one}`),
     ...['conditions', 'unsettled', 'unknown', 'loop', 'left_out', 'busy_other', 'not_in_time'].map((one) => `notes.${one}`),
     ...[...php['Others.php'].matchAll(/^\s+'([a-z-]+)' => \[/gm)].map(([, one]) => `who.${one}`),
@@ -31,7 +37,7 @@ const wanted = [
     ...['limit', 'switched_off', 'rights', 'plan', 'still', 'other'].map((one) => `try.stop_${one}`),
     ...['then', 'else', 'neither'].map((one) => `branch.took_${one}`),
 ];
-const none = ['stops.unsure', 'notes.minutes', 'notes.en', 'notes.failed', 'notes.skipped', 'stops.type', ...['neither', 'then', 'manage', 'branch', 'offline', 'running', 'skip'].map((one) => `notes.${one}`)]; // not words for people
+const none = ['notes.worked', 'stops.unsure', 'notes.minutes', 'notes.en', 'notes.failed', 'notes.skipped', 'stops.type', ...['neither', 'then', 'manage', 'branch', 'offline', 'running', 'skip'].map((one) => `notes.${one}`)]; // not words for people
 const missing = [...new Set(wanted)].filter((one) => !words.has(one) && !none.includes(one));
 missing.forEach((one) => console.error(`${one} is missing`));
 console.log(missing.length ? `${missing.length} to fix` : `${new Set(wanted).size} words with a name put together are there`);

@@ -9,4 +9,5 @@ return [
     'stopped_rights' => 'La regla se ha apagado: :name ya no puede hacer en este servidor lo que hace la regla.',
     'stopped_often' => 'La regla se ha apagado porque se ejecutó más de :count veces en una hora. Mira por qué antes de volver a activarla.',
     'limit' => 'La regla ha llegado a su límite (:count) y por ahora no hace nada más.',
+    'rest' => 'Parece que nadie usa este servidor, así que se detendrá en :count min. Puedes mantenerlo encendido en Automatización. (Regla del panel: «:rule»)',
 ];

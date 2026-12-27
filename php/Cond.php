@@ -12,7 +12,8 @@ use Pterodactyl\Models\User;
 /**
  * Conditions: "only if", "if … otherwise" and "wait until". Each is yes, no or not known, and what is not known is never taken for yes:
  * {type: state, is: on|off} | {hours, from, to, zone} | {days, days, zone} | {players, is: none|atleast, count} | {cpu|memory|disk, is: over|under, percent}
- * | {uptime, is: over|under, minutes} | {backup, hours}
+ * | {uptime, is: over|under, minutes} | {backup, hours} | {backups, is: atleast|fewer, count} | {file, path, is: there|missing|over|under, mb}
+ * | {before, is: worked|failed|skipped}, which is the step before
  */
 final class Cond
 {
@@ -30,25 +31,28 @@ final class Cond
     /** @param list<array<string, mixed>> $all */
     public static function asksGame(array $all): bool
     {
-        return array_any($all, fn (array $one): bool => $one['type'] === 'players');
+        return array_any($all, fn (array $one): bool => in_array($one['type'], ['players', 'file'], true));
     }
 
     /** What a person needs to see to have a rule look at it. @param list<array<string, mixed>> $all @return list<string> */
     public static function rights(array $all): array
     {
-        return array_any($all, fn (array $one): bool => $one['type'] === 'backup') ? ['backup.read'] : [];
+        $types = array_column($all, 'type');
+
+        return [...(array_intersect(['backup', 'backups'], $types) === [] ? [] : ['backup.read']), ...(in_array('file', $types, true) ? ['file.read'] : [])];
     }
 
     /**
      * @param list<array<string, mixed>> $all
      * @param array{state: string, uptime: int, cpu: float, memory: int, disk: int}|null $now what the node says, null when it does not answer
+     * @param 'worked'|'failed'|'skipped'|null $before how the step before went
      * @return array{good: bool|null, checks: list<array<string, mixed>>}
      */
-    public static function judge(array $all, string $match, Server $server, ?User $maker, ?array $now, CarbonImmutable $time): array
+    public static function judge(array $all, string $match, Server $server, ?User $maker, ?array $now, CarbonImmutable $time, ?string $before = null): array
     {
         $checks = [];
         foreach ($all as $one) {
-            [$good, $value] = self::one($one, $server, $maker, $now, $time);
+            [$good, $value] = self::one($one, $server, $maker, $now, $time, $before);
             $checks[] = ['c' => $one, 'good' => $good, 'now' => $value];
         }
 
@@ -67,7 +71,7 @@ final class Cond
     }
 
     /** @param array<string, mixed> $one @param array<string, mixed>|null $now @return array{bool|null, int|string|null} */
-    private static function one(array $one, Server $server, ?User $maker, ?array $now, CarbonImmutable $time): array
+    private static function one(array $one, Server $server, ?User $maker, ?array $now, CarbonImmutable $time, ?string $before): array
     {
         switch ($one['type']) {
             case 'state':
@@ -106,8 +110,38 @@ final class Cond
                 $age = $last === null ? null : intdiv(max(0, $time->getTimestamp() - $last->completed_at->getTimestamp()), 3600);
 
                 return [$age !== null && $age < $one['hours'], $age];
+            case 'backups':
+                $count = Backup::query()->where('server_id', $server->id)->where('is_successful', true)->whereNotNull('completed_at')->count();
+
+                return [$one['is'] === 'atleast' ? $count >= $one['count'] : $count < $one['count'], $count];
+            case 'before':
+                return [$before === null ? null : $before === $one['is'], $before];
+            case 'file':
+                return self::file($one, $server);
             default:
                 return [null, null];
         }
+    }
+
+    /**
+     * Whether a file or folder is there, and how large it is. A file that is not there is neither large nor small. The node is asked each time.
+     *
+     * @param array<string, mixed> $one @return array{bool|null, int|string|null}
+     */
+    private static function file(array $one, Server $server): array
+    {
+        try {
+            $found = Paths::find($server, $one['path']);
+        } catch (\Throwable) {
+            return [null, null];
+        }
+        $size = $found === null ? 'missing' : ($found['directory'] ? 'folder' : $found['size']);
+
+        return match ($one['is']) {
+            'there' => [$found !== null, $size],
+            'missing' => [$found === null, $size],
+            // The size of a folder is not known without counting all of it.
+            default => [is_int($size) ? ($one['is'] === 'over') === ($size >= $one['mb'] * 1024 * 1024) : ($size === 'missing' ? false : null), $size],
+        };
     }
 }

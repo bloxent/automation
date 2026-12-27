@@ -1,7 +1,7 @@
 {
   "id": "automation",
   "name": "Automation",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Zrzur",
   "license": "PolyForm-Perimeter-1.0.0",
   "icon": "art/icon.png",
@@ -32,6 +32,16 @@
           "label": "Automation",
           "icon": "workflow",
           "order": 42
+        }
+      },
+      {
+        "id": "owner",
+        "area": "admin",
+        "path": "automation",
+        "nav": {
+          "label": "Automation",
+          "icon": "workflow",
+          "order": 62
         }
       }
     ]

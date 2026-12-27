@@ -14,6 +14,9 @@ final class Outside
     /** Plain ASCII only: curl rewrites other names before it looks for the pin, and then asks DNS itself. */
     private const string HOST = '/^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/D';
 
+    /** The code of a failure that may be over in a moment. */
+    public const int LATER = 1;
+
     /** The address written in the one way it is checked, bound and asked. */
     public static function url(string $url): string
     {
@@ -52,9 +55,11 @@ final class Outside
 
     private static function address(string $host): string
     {
+        // A server for names that is out of order makes PHP warn, which the panel would write down as a fault of this extension.
+        $four = $six = [];
         $all = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : array_merge(
-            array_column(dns_get_record($host, DNS_A) ?: [], 'ip'),
-            array_column(dns_get_record($host, DNS_AAAA) ?: [], 'ipv6'),
+            array_column(($four = @dns_get_record($host, DNS_A)) ?: [], 'ip'),
+            array_column(($six = @dns_get_record($host, DNS_AAAA)) ?: [], 'ipv6'),
         );
         foreach ($all as $address) {
             if (! self::isPublic($address)) {
@@ -62,7 +67,7 @@ final class Outside
             }
         }
 
-        return $all[0] ?? throw new RuntimeException('This address was not found.');
+        return $all[0] ?? throw ($four === false || $six === false ? new RuntimeException('Nobody could say just now where this address is.', self::LATER) : new RuntimeException('This address was not found.'));
     }
 
     public static function isPublic(string $address): bool

@@ -40,7 +40,18 @@ final class Steps
     private const int PAUSE = 30;
 
     /** What is done to the server, and so waits for others who are at work on it. */
-    private const array CHANGES = ['command', 'start', 'stop', 'restart', 'backup', 'files'];
+    private const array CHANGES = ['command', 'start', 'stop', 'restart', 'backup', 'files', 'write', 'copy', 'move', 'upgrade'];
+
+    /** Failures after which a step that may be repeated is tried again. What another try cannot change, a missing right or a full disk, is not among them. */
+    private const array AGAIN = ['node', 'not_on', 'slow_on', 'not_off', 'backup', 'backups_fast', 'busy_other', 'answer', 'no_answer', 'upgrade', 'stopping'];
+
+    /** Not known whether it worked: only tried again where that makes no difference at all. */
+    private const array SAFE = ['write', 'files', 'web', 'start', 'stop'];
+
+    /** Seconds a version of the game may take to be put there, and the node to copy a large file. */
+    private const int UPGRADE = 3600;
+
+    private const int COPY = 1800;
 
     /** How long a step waits for them. */
     private const int PATIENT = 1800;
@@ -111,8 +122,12 @@ final class Steps
         // What is written down on the way belongs to the person the rule acts for.
         Auth::setUser($user);
         self::open($run, $step);
+        // Between two tries.
+        if (($run->data['pause'] ?? 0) > time()) {
+            return $run->data['pause'] - time();
+        }
         // Somebody else at work on this server: nothing is done to it until they are through.
-        if (in_array($step['type'], self::CHANGES, true) && ! isset($run->data['sent']) && ! isset($run->data['backup']) && ($who = Others::atWork($server)) !== null) {
+        if (in_array($step['type'], self::CHANGES, true) && array_intersect_key($run->data, ['sent' => 0, 'backup' => 0, 'change' => 0, 'copying' => 0]) === [] && ($who = Others::atWork($server)) !== null) {
             $run->data = ['busy' => $since = $run->data['busy'] ?? time()] + $run->data;
             self::tell($run, ['waited' => $who]);
 
@@ -197,7 +212,8 @@ final class Steps
             return isset($run->data['sent']) ? null : self::note($run, 'is_off');
         }
         if (! isset($run->data['sent'])) {
-            if (($wait = $this->countdown($run, $step, $state)) !== null) {
+            // The players were warned the first time.
+            if (($run->log[self::entry($run)]['tries'] ?? 0) === 0 && ($wait = $this->countdown($run, $step, $state)) !== null) {
                 return $wait;
             }
             $this->switch($run, 'stop');
@@ -277,6 +293,98 @@ final class Steps
     }
 
     /** @param array<string, mixed> $step */
+    private function write(Run $run, array $step): ?int
+    {
+        if ($this->state($run) === null) {
+            return self::PAUSE;
+        }
+        // Without the line of the console: what a player wrote does not get into a file.
+        $values = ['line' => '{line}'] + $this->values($run, $step);
+        $path = Handling::named($step['path'], now());
+        self::tell($run, ['name' => $path, 'bytes' => Handling::write($this->server, $path, $step['how'], Web::fill($step['text'], $values))]);
+
+        return null;
+    }
+
+    /** @param array<string, mixed> $step */
+    private function copy(Run $run, array $step): ?int
+    {
+        if ($this->state($run) === null) {
+            return self::PAUSE;
+        }
+        $replace = $step['there'] === 'replace';
+        if (! isset($run->data['copying'])) {
+            // The name is made once: a time in it must not change while the node is at work.
+            $to = Handling::named($step['to'], now());
+            self::tell($run, ['name' => $to]);
+            $run->data = ['copying' => time(), 'to' => $to, 'state' => Handling::copy($this->server, $step['from'], $to, $replace)];
+        }
+        $state = $run->data['state'];
+        try {
+            $there = Handling::settle($this->server, $step['from'], $run->data['to'], $replace, $state);
+        } catch (Refused $problem) {
+            // Silent for a moment: the copy is on its way, and beginning anew would leave a second one behind.
+            throw_if($problem->getMessage() !== 'node', $problem);
+            $there = false;
+        }
+        if (! $there) {
+            throw_if(time() - $run->data['copying'] > self::COPY, new Refused('unsure'));
+            $run->data = ['state' => $state] + $run->data;
+
+            return self::LOOK;
+        }
+        self::tell($run, ['bytes' => $state['size']]);
+
+        return null;
+    }
+
+    /** @param array<string, mixed> $step */
+    private function move(Run $run, array $step): ?int
+    {
+        if ($this->state($run) === null) {
+            return self::PAUSE;
+        }
+        $to = Handling::named($step['to'], now());
+        self::tell($run, ['name' => $to]);
+        Handling::move($this->server, $step['from'], $to, $step['there'] === 'replace');
+
+        return null;
+    }
+
+    /** A newer version of the software, put there by the extension Versions with the rights of the person this run acts for. @param array<string, mixed> $step */
+    private function upgrade(Run $run, array $step): ?int
+    {
+        if (isset($run->data['change'])) {
+            $change = \Versions\Versions::look($this->server, $run->data['change']);
+            if (($change['status'] ?? null) === 'running') {
+                throw_if(time() - $run->data['began'] > self::UPGRADE, new Refused('upgrade'));
+
+                return self::LOOK * 2;
+            }
+            throw_if(($change['status'] ?? null) !== 'done', new Refused('upgrade'));
+
+            return null;
+        }
+        $newer = Newer::minecraft($this->server, $step['to']);
+        if ($newer === null) {
+            // The program has to be read first; the queue does that.
+            $data = $run->data;
+            $data['read'] = ($data['read'] ?? 0) + 1;
+            throw_if($data['read'] > self::TRIES, new Refused('no_version'));
+            $run->data = $data;
+
+            return self::PAUSE;
+        }
+        if (! $newer['old']) {
+            return self::note($run, 'is_newest');
+        }
+        self::tell($run, ['name' => $newer['said']]);
+        $run->data = ['began' => time(), 'change' => Newer::begin($this->server, $this->user, $newer)];
+
+        return self::LOOK;
+    }
+
+    /** @param array<string, mixed> $step */
     private function web(Run $run, array $step): ?int
     {
         self::tell($run, ['host' => Shape::host($step['url'])]);
@@ -312,7 +420,7 @@ final class Steps
         if (($now = $this->look($run, $step['if'])) === false) {
             return self::PAUSE;
         }
-        $judged = Cond::judge($step['if'], $step['match'], $this->server, $this->user, $now, now()->toImmutable());
+        $judged = Cond::judge($step['if'], $step['match'], $this->server, $this->user, $now, now()->toImmutable(), self::before($run));
         $took = $judged['good'] === null ? 'neither' : ($judged['good'] ? 'then' : 'else');
         self::tell($run, ['took' => $took, 'checks' => $judged['checks'], 'status' => 'done', 'to' => time()]);
         $run->step = match ($took) {
@@ -336,7 +444,7 @@ final class Steps
         if (($now = $this->look($run, $step['if'])) === false && time() < $until) {
             return max(1, min(self::PAUSE, $until - time()));
         }
-        $judged = Cond::judge($step['if'], $step['match'], $this->server, $this->user, $now ?: null, now()->toImmutable());
+        $judged = Cond::judge($step['if'], $step['match'], $this->server, $this->user, $now ?: null, now()->toImmutable(), self::before($run));
         self::tell($run, ['checks' => $judged['checks'], 'seconds' => $step['minutes'] * 60]);
         if ($judged['good'] === true) {
             return null;
@@ -492,7 +600,8 @@ final class Steps
     /** @param array<string, mixed> $step @return array<string, string> */
     private function values(Run $run, array $step): array
     {
-        return ['server' => $this->server->name, 'rule' => $this->name($run), 'line' => (string) ($step['heard'] ?? ''), 'time' => now()->format('Y-m-d H:i').' UTC'];
+        return ['server' => $this->server->name, 'rule' => $this->name($run), 'line' => (string) ($step['heard'] ?? ''), 'time' => now()->format('Y-m-d H:i').' UTC',
+            'version' => (string) ($run->why['version'] ?? ''), 'before' => (string) ($run->why['before'] ?? '')];
     }
 
     /** @param array<string, mixed> $step */
@@ -510,8 +619,43 @@ final class Steps
     private function failed(Run $run, array $step, string $note, array $about): int
     {
         self::tell($run, $about);
+        if ($this->again($run, $step, $note, $about)) {
+            return $step['again']['seconds'];
+        }
 
         return $step['go_on'] ? self::close($run, 'failed', $note) : self::end($run, 'failed', $note);
+    }
+
+    /** Whether this step is tried once more, and then everything it remembered is forgotten. @param array<string, mixed> $step @param array<string, string|int> $about */
+    private function again(Run $run, array $step, string $note, array $about): bool
+    {
+        $tries = $run->log[self::entry($run)]['tries'] ?? 0;
+        $worth = in_array($note, self::AGAIN, true) || $note === 'unsure' && in_array($step['type'], self::SAFE, true);
+        // An answer that says "not like this" stays the same; "later" and "I am broken" do not.
+        $code = $about['code'] ?? 0;
+        if ($note === 'answer' && $code < 500 && ! in_array($code, [408, 425, 429], true)) {
+            $worth = false;
+        }
+        if (! $worth || $tries >= ($step['again']['times'] ?? 0)) {
+            return false;
+        }
+        $run->data = ['pause' => time() + $step['again']['seconds']];
+        self::tell($run, ['tries' => $tries + 1, 'last' => $note]);
+
+        return true;
+    }
+
+    /** How the step before went. A branch is none, and "wait until" that ran out of time did not work, also when the rule went on. */
+    private static function before(Run $run): ?string
+    {
+        for ($place = self::entry($run) - 1; $place >= 0; $place--) {
+            $one = $run->log[$place];
+            if ($one['type'] !== 'branch') {
+                return $one['status'] === 'failed' || ($one['note'] ?? '') === 'not_in_time' ? 'failed' : ($one['status'] === 'skipped' ? 'skipped' : 'worked');
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -533,7 +677,9 @@ final class Steps
     private static function open(Run $run, array $step): void
     {
         if (self::entry($run) === count($run->log)) {
-            $run->log = [...$run->log, ['type' => $step['type'] === 'if' ? 'branch' : $step['type'], 'status' => 'running', 'from' => time(), 'at' => $run->step] + array_intersect_key($step, array_flip(['text', 'ahead', 'seconds', 'folder', 'pattern']))];
+            $run->log = [...$run->log, ['type' => $step['type'] === 'if' ? 'branch' : $step['type'], 'status' => 'running', 'from' => time(), 'at' => $run->step]
+                // What is written into a file can hold a password, and everybody who may look reads this.
+                + array_intersect_key($step, array_flip(['ahead', 'seconds', 'folder', 'pattern', 'from', ...($step['type'] === 'write' ? [] : ['text'])]))];
         }
     }
 

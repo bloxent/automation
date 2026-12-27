@@ -26,4 +26,6 @@ return [
     'often_help' => 'Pour les règles qui réagissent à un événement. Au-delà, la règle est désactivée et le propriétaire du serveur reçoit un courriel.',
     'days' => 'Conserver l’historique, en jours',
     'days_help' => '200 entrées au plus par règle.',
+    'action_handle' => 'Écrire, copier, déplacer et renommer des fichiers',
+    'action_upgrade' => 'Mettre à jour le logiciel des serveurs Minecraft (avec l’extension Versions)',
 ];

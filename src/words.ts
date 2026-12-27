@@ -51,7 +51,9 @@ export const list = (all: string[], locale: string) => new Intl.ListFormat(local
 /** "90 minutes", "2 hours", "1 day": the largest unit that needs no fraction, with the right plural in every language. */
 export function span(seconds: number, locale: string, form: 'long' | 'short' = 'long'): string {
     const [unit, size] = ([['day', 86_400], ['hour', 3600], ['minute', 60]] as const).find(([, size]) => seconds >= size && seconds % size === 0) ?? (['second', 1] as const);
-    return new Intl.NumberFormat(plain(locale), { style: 'unit', unit, unitDisplay: form }).format(seconds / size);
+    const said = new Intl.NumberFormat(plain(locale), { style: 'unit', unit, unitDisplay: form }).format(seconds / size);
+    // In every sentence it follows a word like "for" or "every": Arabic says two of something differently there.
+    return locale.startsWith('ar') ? said.replace(/ان$/, 'ين') : said;
 }
 
 /** How long something took: "1 min 20 sec". */

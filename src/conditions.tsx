@@ -1,13 +1,13 @@
-import { Input, Select } from '@pterodactyl/sdk';
+import { bytesToString, Input, Select } from '@pterodactyl/sdk';
 import { Trash2 } from 'lucide-react';
 import type { All, Check, Cond } from './api';
 import { usePhrases } from './phrases';
 import { Dot, Field, Picks, Plain } from './ui';
-import { here, percent, span, useWords, weekday, zones } from './words';
+import { apart, here, percent, span, useWords, weekday, zones } from './words';
 
 const most = 8;
 type Kind = Cond['type'];
-const kinds: Kind[] = ['state', 'players', 'hours', 'days', 'cpu', 'memory', 'disk', 'uptime', 'backup'];
+const kinds: Kind[] = ['state', 'players', 'hours', 'days', 'cpu', 'memory', 'disk', 'uptime', 'backup', 'backups', 'file', 'before'];
 
 const fresh = (type: Kind): Cond => {
     switch (type) {
@@ -23,6 +23,12 @@ const fresh = (type: Kind): Cond => {
             return { type, is: 'over', minutes: 30 };
         case 'backup':
             return { type, hours: 24 };
+        case 'backups':
+            return { type, is: 'atleast', count: 1 };
+        case 'file':
+            return { type, path: '', is: 'there' };
+        case 'before':
+            return { type, is: 'failed' };
         default:
             return { type, is: 'over', percent: 90 };
     }
@@ -30,15 +36,15 @@ const fresh = (type: Kind): Cond => {
 
 const whole = (text: string, least: number, biggest: number) => Math.min(biggest, Math.max(least, Math.trunc(Number(text)) || least));
 
-/** Conditions, one under the other, and whether all of them must hold or one is enough. */
-export function Conditions({ all, match, check, onChange }: { all: All; match: 'all' | 'any'; check: Cond[]; onChange: (match: 'all' | 'any', check: Cond[]) => void }) {
+/** Conditions, one under the other, and whether all of them must hold or one is enough. `before`: there is a step before to ask about. */
+export function Conditions({ all, match, check, before, onChange }: { all: All; before?: boolean; match: 'all' | 'any'; check: Cond[]; onChange: (match: 'all' | 'any', check: Cond[]) => void }) {
     const { t } = useWords();
     const no = (type: Kind) =>
         type === 'players' && !all.knows.players
             ? t('ready.no_players')
             : (type === 'memory' && !all.knows.memory) || (type === 'disk' && !all.knows.disk)
               ? t('ready.no_limit')
-              : type === 'backup' && !all.rights.includes('backup.read')
+              : ((type === 'backup' || type === 'backups') && !all.rights.includes('backup.read')) || (type === 'file' && !all.rights.includes('file.read'))
                 ? t('ready.no_right')
                 : undefined;
     const set = (place: number, next: Cond) => onChange(match, check.map((one, other) => (other === place ? next : one)));
@@ -63,7 +69,7 @@ export function Conditions({ all, match, check, onChange }: { all: All; match: '
             {check.length < most && (
                 <div className='autom-add'>
                     <p className='autom-label'>{t(check.length ? 'cond.more' : 'cond.first')}</p>
-                    <Picks label={t(check.length ? 'cond.more' : 'cond.first')} picked={[]} options={kinds.map((type) => ({ value: type, label: t(`cond.${type}`), disabled: !!no(type), why: no(type) }))} onPick={(type) => onChange(match, [...check, fresh(type)])} />
+                    <Picks label={t(check.length ? 'cond.more' : 'cond.first')} picked={[]} options={kinds.filter((type) => type !== 'before' || before).map((type) => ({ value: type, label: t(`cond.${type}`), disabled: !!no(type), why: no(type) }))} onPick={(type) => onChange(match, [...check, fresh(type)])} />
                 </div>
             )}
         </div>
@@ -119,6 +125,23 @@ function One({ one, onChange }: { one: Cond; onChange: (next: Cond) => void }) {
                     <Field label={t('cond.younger')}>{(id) => <Select id={id} value={one.hours} options={[...new Set([1, 6, 12, 24, 48, 168, one.hours])].sort((a, b) => a - b).map((hours) => ({ value: hours, label: span(hours * 3600, locale) }))} onChange={(hours) => onChange({ ...one, hours: Number(hours) })} />}</Field>
                 </div>
             );
+        case 'backups':
+            return (
+                <div className='autom-fields'>
+                    {choose(t('cond.is'), one.is, ['atleast', 'fewer'], (each) => t(`cond.backups_${each}_pick`), (is) => onChange({ ...one, is }))}
+                    {number(t('cond.number'), one.count, 1, 1000, (count) => onChange({ ...one, count }))}
+                </div>
+            );
+        case 'before':
+            return <div className='autom-fields'>{choose(t('cond.it'), one.is, ['worked', 'failed', 'skipped'], (each) => t(`cond.before_${each}_pick`), (is) => onChange({ ...one, is }))}</div>;
+        case 'file':
+            return (
+                <div className='autom-fields'>
+                    <Field label={t('fields.path')}>{(id) => <Input id={id} className='autom-code' dir='ltr' spellCheck={false} autoCapitalize='off' maxLength={400} value={one.path} onChange={(event) => onChange({ ...one, path: event.target.value })} />}</Field>
+                    {choose(t('cond.is'), one.is, ['there', 'missing', 'over', 'under'], (each) => t(`cond.file_${each}_pick`), (is) => onChange(is === 'over' || is === 'under' ? { ...one, is, mb: one.mb ?? 100 } : { type: 'file', path: one.path, is }))}
+                    {(one.is === 'over' || one.is === 'under') && number(t('cond.mb'), one.mb ?? 100, 1, 1_000_000, (mb) => onChange({ ...one, mb }))}
+                </div>
+            );
         default:
             return (
                 <div className='autom-fields'>
@@ -146,6 +169,12 @@ export function Checks({ checks }: { checks: Check[] }) {
                 return span(Number(now) * 60, locale);
             case 'backup':
                 return t('cond.backup_age', { span: span(Number(now) * 3600, locale) });
+            case 'backups':
+                return String(now);
+            case 'before':
+                return t(`cond.before_${now}_pick`);
+            case 'file':
+                return typeof now === 'number' ? apart(bytesToString(now)) : t(now === 'folder' ? 'cond.folder' : 'cond.file_missing_pick');
             case 'hours':
                 return String(now);
             default:

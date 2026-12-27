@@ -4,12 +4,15 @@ import { Ellipsis } from 'lucide-react';
 import { useState } from 'react';
 import { useApi, type All, type Rule } from './api';
 import { statusOf, useHelp, useNote } from './History';
+import { Offer } from './Offer';
 import { Outline } from './Outline';
+import { Pause } from './Pause';
 import { Sentence } from './Sentence';
+import { Spread } from './Spread';
 import { Trying } from './Trying';
 import { every } from './tree';
 import { Box, Dot, Wrong } from './ui';
-import { ago, apart, here, list, planned, useWords } from './words';
+import { ago, apart, exactly, here, list, planned, useWords } from './words';
 
 interface Open {
     onEdit: (rule: Rule) => void;
@@ -37,7 +40,7 @@ function Row({ rule, all, onEdit, onCopy, onHistory }: { rule: Rule; all: All } 
     const queries = useQueryClient();
     const manages = useServerPermission('ext.automation.manage');
     const runs = useServerPermission('ext.automation.run');
-    const [asking, setAsking] = useState<'delete' | 'run' | 'try' | null>(null);
+    const [asking, setAsking] = useState<'delete' | 'run' | 'try' | 'pause' | 'spread' | 'offer' | null>(null);
     const again = () => queries.invalidateQueries({ queryKey: api.key('all') });
     const turn = useMutation({ mutationFn: (on: boolean) => api.put(`/rules/${rule.id}/on`, { on }), onError: (error) => toast.error(problem(error)), onSettled: again });
     const run = useMutation({
@@ -51,6 +54,7 @@ function Row({ rule, all, onEdit, onCopy, onHistory }: { rule: Rule; all: All } 
     const remove = useMutation({ mutationFn: () => api.remove(`/rules/${rule.id}`), onSuccess: () => (setAsking(null), void again()) });
     const skip = useMutation({ mutationFn: (leave: boolean) => (leave ? api.post(`/rules/${rule.id}/skip`) : api.remove(`/rules/${rule.id}/skip`)), onError: (error) => toast.error(problem(error)), onSettled: again });
     const last = rule.last;
+    const newer = all.ready.find((one) => one.id === rule.ready?.id && one.version > rule.ready.version);
     const full = all.rules.length >= all.limits.rules;
     return (
         <li className='autom-row autom-rule' data-off={!rule.on || undefined}>
@@ -78,6 +82,27 @@ function Row({ rule, all, onEdit, onCopy, onHistory }: { rule: Rule; all: All } 
                 {every(rule.steps).some((step) => (all.limits.withheld as string[]).includes(step.type)) || (rule.when.type === 'console' && all.limits.withheld.includes('console')) ? (
                     <p className='autom-quiet'>{t(rule.when.type === 'console' && all.limits.withheld.includes('console') ? 'withheld.rule' : 'withheld.steps')}</p>
                 ) : null}
+                {rule.paused && (
+                    <p className='autom-stopped'>
+                        <Dot tone='off' />
+                        <span>{t('pause.is', { when: exactly(rule.paused, locale) })}</span>
+                        {manages && (
+                            <button type='button' className='autom-link autom-link-low' onClick={() => turn.mutate(true)}>
+                                {t('pause.end')}
+                            </button>
+                        )}
+                    </p>
+                )}
+                {rule.given && <p className='autom-quiet'>{t('given')}</p>}
+                {newer && manages && (
+                    <p className='autom-stopped'>
+                        <Dot tone='busy' />
+                        <span>{t('offer.there')}</span>
+                        <button type='button' className='autom-link autom-link-low' onClick={() => setAsking('offer')}>
+                            {t('offer.look')}
+                        </button>
+                    </p>
+                )}
                 <p className='autom-quiet autom-row-times'>
                     {rule.on && rule.next && (
                         <span>
@@ -114,6 +139,7 @@ function Row({ rule, all, onEdit, onCopy, onHistory }: { rule: Rule; all: All } 
                 >
                     {manages && <DropdownMenu.Item onClick={() => onEdit(rule)}>{t('edit')}</DropdownMenu.Item>}
                     {manages && <DropdownMenu.Item onClick={() => setAsking('try')}>{t('try.name')}</DropdownMenu.Item>}
+                    {manages && (rule.on || rule.paused) && <DropdownMenu.Item onClick={() => setAsking('pause')}>{t(rule.paused ? 'pause.change' : 'pause.menu')}</DropdownMenu.Item>}
                     {manages && rule.on && rule.when.type === 'time' && <DropdownMenu.Item onClick={() => skip.mutate(true)}>{t('skip.once')}</DropdownMenu.Item>}
                     {manages && rule.on && !!rule.left_out?.length && <DropdownMenu.Item onClick={() => skip.mutate(false)}>{t('skip.back')}</DropdownMenu.Item>}
                     <DropdownMenu.Item onClick={() => onHistory(rule)}>{t('history.name')}</DropdownMenu.Item>
@@ -122,6 +148,7 @@ function Row({ rule, all, onEdit, onCopy, onHistory }: { rule: Rule; all: All } 
                             {t('copy')}
                         </DropdownMenu.Item>
                     )}
+                    {manages && <DropdownMenu.Item onClick={() => setAsking('spread')}>{t('spread.menu')}</DropdownMenu.Item>}
                     {manages && (
                         <DropdownMenu.Item danger onClick={() => setAsking('delete')}>
                             {t('delete.name')}
@@ -152,6 +179,9 @@ function Row({ rule, all, onEdit, onCopy, onHistory }: { rule: Rule; all: All } 
                     </Button>
                 </div>
             </Box>
+            {asking === 'pause' && <Pause rule={rule} onClose={() => setAsking(null)} />}
+            {asking === 'spread' && <Spread rule={rule} onClose={() => setAsking(null)} />}
+            {asking === 'offer' && newer && <Offer rule={rule} ready={newer} onClose={() => setAsking(null)} />}
             {asking === 'try' && <Trying saved draft={rule} id={rule.id} rules={all.rules} onClose={() => setAsking(null)} />}
         </li>
     );

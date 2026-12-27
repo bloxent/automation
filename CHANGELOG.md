@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0
+
+- For the owner of the panel, a page "Automation" in the admin area:
+  - Ready rules of your own, for all servers or for some eggs and nodes. People take them with one press, new servers can get them by themselves, and you see who uses them. A changed ready rule is only an offer
+  - Servers nobody uses are warned and stopped, judged by processor and network, with "Keep it on" for the people of the server and the hours and memory saved. "Only watch" shows first what it would save
+- A rule can start when the game has an update: games from Steam, and Minecraft with the extension Versions. Once for each version, to tell you or to do something
+- A rule can start when a server seems unused, also for games that do not say how many play
+- New steps: write, copy, move and rename files, and update the software of a Minecraft server
+- The web step takes any body, headers of your own, PUT, PATCH and DELETE
+- New conditions: a file and its size, the number of backups, what the step before came to
+- Up to 50 steps instead of 15, and steps that can safely be done twice can be tried again when they fail
+- Steps are put in order by dragging, with the arrow keys or on a phone, also into "If" and out of it
+- Pause a rule until a date, and copy a rule to your other servers in one press
+- If you chose under "What rules may do" what is allowed, or limit actions with Plans: the new actions for files and for updates are not ticked there, tick them if people may use them
+- Back on 1.1, rules that need this version are kept and switched off
+
 ## 1.1.0
 
 - A rule can go two ways: "If … otherwise", with steps on both sides

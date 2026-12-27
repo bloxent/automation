@@ -19,7 +19,7 @@ final class Wanted
         $stop = trim((string) $server->egg->config_stop);
         $said = fn (mixed $command): bool => is_string($command) && $stop !== '' && ltrim(trim($command), '/') === ltrim($stop, '/');
         $written = ActivityLog::query()->whereBetween('timestamp', $between)
-            ->whereIn('event', ['server:power.stop', 'server:power.restart', 'server:power.kill', 'server:console.command'])
+            ->whereIn('event', ['server:power.stop', 'server:power.restart', 'server:power.kill', 'server:console.command', 'server:automation.rest'])
             ->whereHas('subjects', fn ($query) => $query->where('subject_type', $server->getMorphClass())->where('subject_id', $server->id))->get();
         if ($written->contains(fn (ActivityLog $one): bool => $one->event !== 'server:console.command' || $said($one->properties['command'] ?? null))) {
             return true;

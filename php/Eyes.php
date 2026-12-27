@@ -16,7 +16,7 @@ use Pterodactyl\Models\User;
  */
 final class Eyes
 {
-    public const array KINDS = ['on', 'off', 'crash', 'cpu', 'memory', 'disk', 'console', 'empty', 'players', 'offline'];
+    public const array KINDS = ['on', 'off', 'crash', 'cpu', 'memory', 'disk', 'console', 'empty', 'players', 'offline', 'idle'];
 
     /** Seconds between two looks from which on nobody knows what happened in between. Then it begins anew instead of guessing. */
     private const int BLIND = 200;
@@ -81,7 +81,7 @@ final class Eyes
 
     /**
      * @param Collection<int, Rule> $rules
-     * @param array{state: string, uptime: int, cpu: float, memory: int, disk: int} $now
+     * @param array{state: string, uptime: int, cpu: float, memory: int, disk: int, bytes: int} $now
      */
     private static function one(Server $server, Collection $rules, Watched $watched, array $now): void
     {
@@ -119,6 +119,8 @@ final class Eyes
                 self::nobody($rule, $now['state'], $may->has($rule->id) ? $watched->players : null, $time, $fresh);
             } elseif ($rule->kind === 'players') {
                 self::many($rule, $now['state'], $may->has($rule->id) ? $watched->players : null, $fresh, $time);
+            } elseif ($rule->kind === 'idle') {
+                self::idle($rule, $server, $now, $time);
             } elseif ($rule->kind === 'offline') {
                 self::long($rule, $now['state'], $time, $fresh);
             }
@@ -184,7 +186,7 @@ final class Eyes
         return preg_match('/\b(stopping (the )?server|server (is )?(shutting down|stopping|closed)|shutting down( the)? (server|proxy)|closing (the )?(server|listener))\b/i', implode("\n", array_slice($lines, -40))) === 1;
     }
 
-    /** Of what the server may use; null when it has no limit. Of the processor without a limit, one core is 100. @param array{cpu: float, memory: int, disk: int} $now */
+    /** Of what the server may use; null when it has no limit. Of the processor without a limit, one core is 100. @param array{cpu: float, memory: int, disk: int, bytes: int} $now */
     public static function percent(string $kind, Server $server, array $now): ?float
     {
         return match ($kind) {
@@ -252,6 +254,26 @@ final class Eyes
         if ($enough && ! $told && ! $fresh) {
             Begin::rule($rule, ['type' => 'players', 'value' => $players], 'p:'.$time->getTimestamp());
         }
+    }
+
+    /** "Nobody uses it": told once, and again only after it was used in between. @param array{state: string, uptime: int, cpu: float, memory: int, disk: int, bytes: int} $now */
+    private static function idle(Rule $rule, Server $server, array $now, CarbonImmutable $time): void
+    {
+        $memory = Calm::look($rule->memory, $now, $time->getTimestamp(), $rule->starts['cpu'], $rule->starts['net']);
+        $told = $memory['since'] !== null && ($rule->memory['told'] ?? false);
+        if ($memory['since'] !== null && ! $told && $time->getTimestamp() - $memory['since'] >= $rule->starts['minutes'] * 60 - 5) {
+            // A few people in a small game may cost next to nothing. Where the game says how many play, that counts more.
+            if (($rule->user() === null ? null : Count::players($server, $rule->user())) > 0) {
+                self::remember($rule, ['since' => null] + $memory);
+
+                return;
+            }
+            self::remember($rule, ['told' => true] + $memory);
+            Begin::rule($rule, ['type' => 'idle', 'value' => $rule->starts['minutes']], 'q:'.$time->getTimestamp());
+
+            return;
+        }
+        self::remember($rule, $told ? ['told' => true] + $memory : $memory);
     }
 
     /** "Has been off for so long": once for each time it is off. */

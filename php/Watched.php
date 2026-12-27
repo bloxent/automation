@@ -20,6 +20,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property list<string>|null $lines short marks of the last lines of the console, not the lines
  * @property \Carbon\CarbonImmutable|null $lines_at
  * @property \Carbon\CarbonImmutable|null $gap_at
+ * @property \Carbon\CarbonImmutable|null $newer_at when it was last looked for an update of the game
+ * @property array<string, array<string, mixed>>|null $newer
  */
 final class Watched extends Model
 {
@@ -37,6 +39,6 @@ final class Watched extends Model
 
     protected function casts(): array
     {
-        return ['uptime' => 'integer', 'out_said' => 'boolean', 'lines' => 'array', 'seen_at' => 'immutable_datetime', 'out_at' => 'immutable_datetime', 'out_from' => 'immutable_datetime', 'lines_at' => 'immutable_datetime', 'gap_at' => 'immutable_datetime'];
+        return ['uptime' => 'integer', 'out_said' => 'boolean', 'lines' => 'array', 'seen_at' => 'immutable_datetime', 'out_at' => 'immutable_datetime', 'out_from' => 'immutable_datetime', 'lines_at' => 'immutable_datetime', 'gap_at' => 'immutable_datetime', 'newer_at' => 'immutable_datetime', 'newer' => 'array'];
     }
 }

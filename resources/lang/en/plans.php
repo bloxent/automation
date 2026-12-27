@@ -17,4 +17,6 @@ return [
     'console' => 'Rules that react to the console',
     'console_help' => 'A new rule may begin when a line appears in the console.',
     'closing.rules' => 'Rules that exist are kept but do not start while it is closed.',
+    'actions.handle' => 'Write, copy, move and rename files',
+    'actions.upgrade' => 'Update the software of the server',
 ];

@@ -74,6 +74,12 @@ final class Letter extends Notification implements ShouldQueue
         $server === null || self::to($server->user, $server, 'limit', ['rule' => $rule->name, 'count' => $rule->only['limit']['times']]);
     }
 
+    /** The owner of the panel wants servers stopped that nobody uses, and this one is about to be. */
+    public static function rest(Server $server, Rest $rest): void
+    {
+        self::to($server->user, $server, 'rest', ['rule' => $rest->name, 'count' => $rest->warn]);
+    }
+
     /** @param array<string, string|int> $values */
     private static function to(User $reader, Server $server, string $about, array $values, ?string $text = null): bool
     {

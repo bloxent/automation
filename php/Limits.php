@@ -11,7 +11,13 @@ use Pterodactyl\Models\Server;
 final class Limits
 {
     /** Most first, as the form of the administrator shows them. */
-    public const array ACTIONS = ['command', 'message', 'start', 'stop', 'restart', 'backup', 'files', 'web', 'mail'];
+    public const array ACTIONS = ['command', 'message', 'start', 'stop', 'restart', 'backup', 'files', 'web', 'mail', 'handle', 'upgrade'];
+
+    /** Steps that go by the name of an action of several. */
+    private const array ACTION = ['write' => 'handle', 'copy' => 'handle', 'move' => 'handle'];
+
+    /** Steps that do nothing by themselves. */
+    private const array ALWAYS = ['wait', 'rule', 'branch', 'await', 'if', 'jump'];
 
     public static function rules(): int
     {
@@ -26,10 +32,11 @@ final class Limits
         return $planned > 0 ? min(self::rules(), $planned) : self::rules();
     }
 
-    /** @return list<string> the actions, and "console", that the plan of this server leaves out */
+    /** @return list<string> the steps, and "console", that the plan of this server leaves out */
     public static function withheld(Server $server): array
     {
         $out = array_values(array_diff(self::ACTIONS, (array) Allowed::limit($server, 'actions', self::ACTIONS)));
+        $out = self::steps($out);
 
         return Allowed::limit($server, 'console', true) ? $out : [...$out, 'console'];
     }
@@ -72,13 +79,25 @@ final class Limits
 
     public static function allows(string $action): bool
     {
-        return in_array($action, ['wait', 'rule', 'branch', 'await', 'if', 'jump'], true) || in_array($action, self::actions(), true);
+        return in_array($action, self::ALWAYS, true) || in_array(self::ACTION[$action] ?? $action, self::actions(), true);
+    }
+
+    /** The steps behind these actions. @param list<string> $actions @return list<string> */
+    private static function steps(array $actions): array
+    {
+        return array_merge(...array_map(fn (string $action): array => array_keys(self::ACTION, $action, true) ?: [$action], array_values($actions)));
+    }
+
+    /** What the owner allows, for whoever makes a rule. @return array<string, mixed> */
+    public static function common(): array
+    {
+        return ['shortest' => self::shortest(), 'often' => self::often(), 'days' => self::days(), 'console' => self::console(), 'actions' => [...self::steps(self::actions()), 'wait', 'rule', 'await', 'branch'], 'steps' => Shape::STEPS];
     }
 
     /** @return array<string, mixed> */
     public static function shown(Server $server): array
     {
-        return ['rules' => self::rulesFor($server), 'planned' => (int) Allowed::limit($server, 'rules', 0) > 0, 'withheld' => self::withheld($server), 'shortest' => self::shortest(), 'often' => self::often(), 'days' => self::days(), 'console' => self::console(), 'actions' => [...self::actions(), 'wait', 'rule', 'await', 'branch']];
+        return ['rules' => self::rulesFor($server), 'planned' => (int) Allowed::limit($server, 'rules', 0) > 0, 'withheld' => self::withheld($server)] + self::common();
     }
 
     /** A damaged number is the usual one. */

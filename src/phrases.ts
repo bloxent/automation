@@ -44,6 +44,10 @@ export function phrases(t: Say, locale: string, names: Map<number, string>) {
                 return t('when.players', { count: one.at_least });
             case 'offline':
                 return t('when.offline', { span: minutes(one.minutes) });
+            case 'idle':
+                return t('when.idle', { span: minutes(one.minutes) });
+            case 'update':
+                return t(`when.update_${one.of}`);
         }
         return t(`when.${one.type}`);
     };
@@ -62,6 +66,12 @@ export function phrases(t: Say, locale: string, names: Map<number, string>) {
                 return t(`cond.uptime_${one.is}`, { span: minutes(one.minutes) });
             case 'backup':
                 return t('cond.backup_within', { span: length(one.hours * 3600) });
+            case 'backups':
+                return t(`cond.backups_${one.is}`, { count: one.count });
+            case 'before':
+                return t(`cond.before_${one.is}`);
+            case 'file':
+                return t(`cond.file_${one.is}`, { path: apart(`/${one.path}`), size: apart(`${one.mb ?? 0} MB`) });
             default:
                 return t(`cond.${one.type}_${one.is}`, { percent: percent(one.percent, locale) });
         }
@@ -100,6 +110,13 @@ export function phrases(t: Say, locale: string, names: Map<number, string>) {
                 return t('does.files', { pattern: apart(one.pattern), folder: apart(`/${one.folder}`), span: length(one.days * 86_400) });
             case 'web':
                 return hostOf(one.url) ? t('does.web', { host: apart(hostOf(one.url)) }) : t('does.somewhere');
+            case 'write':
+                return t(`does.write_${one.how}`, { path: apart(`/${one.path}`) });
+            case 'copy':
+            case 'move':
+                return t(`does.${one.type}`, { from: apart(`/${one.from}`), to: apart(`/${one.to}`) });
+            case 'upgrade':
+                return t(`does.upgrade_${one.to}`);
             case 'wait':
                 return t('does.wait', { span: length(one.seconds) });
             case 'rule':

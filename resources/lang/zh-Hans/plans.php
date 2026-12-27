@@ -17,4 +17,6 @@ return [
     'console' => '响应控制台内容的规则',
     'console_help' => '新规则可在控制台出现某行时启动。',
     'closing.rules' => '已有规则会保留，但关闭期间不会启动。',
+    'actions.handle' => '写入、复制、移动和重命名文件',
+    'actions.upgrade' => '更新服务器软件',
 ];

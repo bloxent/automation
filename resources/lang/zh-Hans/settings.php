@@ -26,4 +26,6 @@ return [
     'often_help' => '适用于响应事件的规则。超过次数的规则会被停用，并邮件通知服务器所有者。',
     'days' => '历史记录保留天数',
     'days_help' => '每条规则最多 200 条。',
+    'action_handle' => '写入、复制、移动和重命名文件',
+    'action_upgrade' => '更新 Minecraft 服务器软件（需要扩展 Versions）',
 ];

@@ -1,13 +1,13 @@
 import { Input, Select, Switch } from '@pterodactyl/sdk';
 import { useQuery } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
-import { useApi, type All, type At, type Measure, type When } from './api';
-import { Field, Picks, Plain, Risk, Wrong } from './ui';
+import { useApi, type All, type At, type Measure, type Newer, type When } from './api';
+import { Dot, Field, Picks, Plain, Risk, Wrong } from './ui';
 import { exactly, here, span, useWords, weekday, zones, apart } from './words';
 
-type Group = 'time' | 'crash' | 'server' | 'load' | 'console' | 'empty' | 'backup' | 'hand';
+type Group = 'time' | 'crash' | 'server' | 'load' | 'console' | 'empty' | 'backup' | 'update' | 'hand';
 const groupOf = (type: When['type']): Group =>
-    type === 'on' || type === 'off' || type === 'offline' || type === 'installed' ? 'server' : type === 'cpu' || type === 'memory' || type === 'disk' ? 'load' : type === 'players' ? 'empty' : type;
+    type === 'on' || type === 'off' || type === 'offline' || type === 'installed' ? 'server' : type === 'cpu' || type === 'memory' || type === 'disk' ? 'load' : type === 'players' || type === 'idle' ? 'empty' : type;
 
 const whole = (text: string, least: number, most: number) => Math.min(most, Math.max(least, Math.trunc(Number(text)) || least));
 
@@ -15,7 +15,7 @@ export function WhenForm({ all, when, onChange }: { all: All; when: When; onChan
     const { t, locale } = useWords();
     const { limits, rights, knows } = all;
     const api = useApi();
-    const players = useQuery({ queryKey: api.key('players'), queryFn: () => api.get<{ players: number | null }>('/players'), enabled: (when.type === 'empty' || when.type === 'players') && knows.players, staleTime: 20_000 });
+    const players = useQuery({ queryKey: api.key('players'), queryFn: () => api.get<{ players: number | null }>('/players'), enabled: (when.type === 'empty' || when.type === 'players') && knows.players && !all.owner, staleTime: 20_000 });
     const group = groupOf(when.type);
     const starts: Record<Group, () => When> = {
         time: () => ({ type: 'time', at: { kind: 'daily', times: ['04:00'], zone: here() } }),
@@ -23,20 +23,21 @@ export function WhenForm({ all, when, onChange }: { all: All; when: When; onChan
         server: () => ({ type: 'on' }),
         load: () => ({ type: 'memory', over: 90, minutes: 10 }),
         console: () => ({ type: 'console', text: '', ignore_chat: true }),
-        empty: () => ({ type: 'empty', minutes: 30 }),
+        empty: () => (knows.players ? { type: 'empty', minutes: 30 } : { type: 'idle', minutes: 60, cpu: 10, net: 5 }),
         backup: () => ({ type: 'backup', result: 'done' }),
+        update: () => ({ type: 'update', of: 'build', tell: true }),
         hand: () => ({ type: 'hand' }),
     };
     const off: Partial<Record<Group, string>> = {
         ...(limits.console ? (rights.includes('websocket.connect') ? {} : { console: t('ready.no_right') }) : { console: t('stops.console_off') }),
-        ...(knows.players ? {} : { empty: t('ready.no_players') }),
+        ...(all.update.way === 'none' ? { update: t('ready.no_update') } : {}),
         ...(rights.includes('backup.read') ? {} : { backup: t('ready.no_right') }),
     };
     const long = when.type === 'empty' ? [5, 10, 15, 30, 60, 120, 240, 480] : [1, 2, 5, 10, 15, 30, 60, 120];
     const spans = (chosen: number) => [...new Set([...long, chosen])].sort((a, b) => a - b).map((value) => ({ value, label: span(value * 60, locale) }));
     return (
         <div className='autom-form'>
-            <Picks one label={t('when.word')} picked={[group]} options={(['time', 'crash', 'server', 'load', 'console', 'empty', 'backup', 'hand'] as const).filter((value) => value !== 'console' || group === 'console' || !all.limits.withheld.includes('console')).map((value) => ({ value, label: t(`pick.${value}`), disabled: value in off && value !== group, why: off[value] }))} onPick={(next) => next !== group && onChange(starts[next]())} />
+            <Picks one label={t('when.word')} picked={[group]} options={(['time', 'crash', 'server', 'load', 'console', 'empty', 'backup', 'update', 'hand'] as const).filter((value) => value !== 'console' || group === 'console' || !all.limits.withheld.includes('console')).map((value) => ({ value, label: t(`pick.${value}`), disabled: value in off && value !== group, why: off[value] }))} onPick={(next) => next !== group && onChange(starts[next]())} />
             <div key={group} className='autom-in autom-form'>
                 {when.type === 'time' && <Time at={when.at} shortest={limits.shortest} onChange={(at) => onChange({ type: 'time', at })} />}
                 {group === 'crash' && <p className='autom-quiet'>{t('hints.crash')}</p>}
@@ -72,7 +73,9 @@ export function WhenForm({ all, when, onChange }: { all: All; when: When; onChan
                         {(id, about) => <Input id={id} aria-describedby={about} maxLength={120} value={when.text} onChange={(event) => onChange({ ...when, text: event.target.value })} />}
                     </Field>
                 )}
-                {group === 'empty' && <Picks one label={t('pick.empty')} picked={[when.type]} options={(['empty', 'players'] as const).map((value) => ({ value, label: t(`pick.players_${value}`) }))} onPick={(type) => type !== when.type && onChange(type === 'players' ? { type, at_least: 1 } : { type: 'empty', minutes: 30 })} />}
+                {group === 'empty' && <Picks one label={t('pick.empty')} picked={[when.type]} options={(['empty', 'players', 'idle'] as const).map((value) => ({ value, label: t(`pick.players_${value}`), disabled: value !== 'idle' && !knows.players && value !== when.type, why: t('ready.no_players') }))} onPick={(type) => type !== when.type && onChange(type === 'players' ? { type, at_least: 1 } : type === 'idle' ? { type, minutes: 60, cpu: 10, net: 5 } : { type: 'empty', minutes: 30 })} />}
+                {when.type === 'idle' && <Idle all={all} when={when} onChange={onChange} />}
+                {when.type === 'update' && <Update all={all} when={when} onChange={onChange} />}
                 {when.type === 'players' && (
                     <>
                         <div className='autom-fields'>
@@ -179,6 +182,51 @@ function Time({ at, shortest, onChange }: { at: At; shortest: number; onChange: 
                     </ul>
                 )}
             </div>
+        </>
+    );
+}
+
+/** For games that do not say how many play: the processor and the network tell whether anybody does. */
+function Idle({ when, onChange }: { all: All; when: Extract<When, { type: 'idle' }>; onChange: (when: When) => void }) {
+    const { t, locale } = useWords();
+    return (
+        <>
+            <div className='autom-fields'>
+                <Field label={t('fields.for')}>{(id) => <Select id={id} value={when.minutes} options={[...new Set([15, 30, 60, 120, 240, 480, when.minutes])].sort((a, b) => a - b).map((value) => ({ value, label: span(value * 60, locale) }))} onChange={(minutes) => onChange({ ...when, minutes: Number(minutes) })} />}</Field>
+                <Field label={t('fields.idle_cpu')}>{(id) => <Input id={id} type='number' inputMode='numeric' min={1} max={1000} defaultValue={when.cpu} onChange={(event) => onChange({ ...when, cpu: whole(event.target.value, 1, 1000) })} />}</Field>
+                <Field label={t('fields.idle_net')}>{(id) => <Input id={id} type='number' inputMode='numeric' min={1} max={10000} defaultValue={when.net} onChange={(event) => onChange({ ...when, net: whole(event.target.value, 1, 10_000) })} />}</Field>
+            </div>
+            <p className='autom-quiet'>{t('hints.idle')}</p>
+        </>
+    );
+}
+
+function Update({ all, when, onChange }: { all: All; when: Extract<When, { type: 'update' }>; onChange: (when: When) => void }) {
+    const { t } = useWords();
+    const api = useApi();
+    const minecraft = all.owner || all.update.way === 'minecraft';
+    const now = useQuery({ queryKey: api.key('newer', when.of), queryFn: () => api.get<Newer>(`/newer?of=${when.of}`), enabled: !all.owner && all.update.way !== 'none', staleTime: 60_000, retry: false, refetchInterval: (query) => (query.state.data?.why === 'reading' ? 4000 : false) });
+    return (
+        <>
+            {minecraft && <Picks one label={t('pick.update')} picked={[when.of]} options={(['build', 'version'] as const).map((value) => ({ value, label: t(`pick.of_${value}`) }))} onPick={(of) => onChange({ ...when, of })} />}
+            <Picks one label={t('fields.tell')} picked={[when.tell ? 1 : 0]} options={[{ value: 1, label: t('pick.tell_only') }, { value: 0, label: t('pick.tell_do') }]} onPick={(tell) => onChange({ ...when, tell: tell === 1 })} />
+            <p className='autom-quiet'>{t(when.tell ? 'hints.update_tell' : minecraft ? 'hints.update_minecraft' : 'hints.update_steam')}</p>
+            {!all.owner && (
+                <p className='autom-try-line' aria-live='polite'>
+                    {now.error ? (
+                        <Wrong error={now.error} />
+                    ) : !now.data || now.data.why === 'reading' ? (
+                        <span className='autom-quiet'>{t('hints.update_asks')}</span>
+                    ) : now.data.why ? (
+                        <span className='autom-quiet'>{t(`notes.${now.data.why}`)}</span>
+                    ) : (
+                        <>
+                            <Dot tone={now.data.old ? 'warn' : 'good'} />
+                            {t(now.data.old ? 'hints.update_old' : 'hints.update_new', { now: apart(now.data.now ?? ''), said: apart(now.data.said ?? '') })}
+                        </>
+                    )}
+                </p>
+            )}
         </>
     );
 }

@@ -11,9 +11,12 @@ use Pterodactyl\Models\User;
 final class Trial
 {
     /** Steps of other rules that are looked at. Rules that run rules can come to fifty thousand; of the rest only the names are said. */
-    private const int INSIDE = 100;
+    private const int INSIDE = 200;
 
     private static int $inside = 0;
+
+    /** How the step before would go, for conditions that ask for it. */
+    private static ?string $before = null;
 
     /**
      * @param array{starts: array<string, mixed>, only: array<string, mixed>, steps: list<array<string, mixed>>} $rule
@@ -28,6 +31,7 @@ final class Trial
         }
         $state = $now === null ? null : ($now['state'] === 'offline' ? 'off' : 'on');
         self::$inside = 0;
+        self::$before = null;
         $only = $rule['only'];
         [$match, $only, $good] = self::only($server, $maker, $only, $now);
         $stops = [];
@@ -97,7 +101,7 @@ final class Trial
                 $about = ['would' => 'fail', 'note' => 'rights'];
             } elseif (! Limits::allows($step['type'])) {
                 $about = ['would' => 'fail', 'note' => 'action'];
-            } elseif ($state === null && ! in_array($step['type'], ['web', 'mail', 'wait', 'rule', 'await', 'branch'], true)) {
+            } elseif ($state === null && ! in_array($step['type'], ['web', 'mail', 'wait', 'rule', 'await', 'branch', 'upgrade'], true)) {
                 $about = ['would' => 'fail', 'note' => 'node'];
             } else {
                 try {
@@ -107,6 +111,9 @@ final class Trial
                 }
             }
             $all[] = $one = $about + $one;
+            if ($step['type'] !== 'branch') {
+                self::$before = ['fail' => 'failed', 'skip' => $step['type'] === 'await' ? 'worked' : 'skipped'][$one['would']] ?? 'worked';
+            }
             if ($one['would'] === 'fail' && ! $step['go_on']) {
                 break;
             }
@@ -121,7 +128,7 @@ final class Trial
         if ($step['type'] === 'branch' || $step['type'] === 'await') {
             // The node is asked once; a step before may have switched the server, and the trial takes that into account.
             $seen = $now === null ? null : ['state' => $state === 'off' ? 'offline' : ($now['state'] === 'offline' ? 'running' : $now['state'])] + $now;
-            $judged = Cond::judge($step['if'], $step['match'], $server, $maker, $seen, now()->toImmutable());
+            $judged = Cond::judge($step['if'], $step['match'], $server, $maker, $seen, now()->toImmutable(), self::$before);
             if ($step['type'] === 'await') {
                 return ['would' => $judged['good'] === true ? 'skip' : 'wait', 'checks' => $judged['checks'], 'match' => $step['match'], 'seconds' => $step['minutes'] * 60];
             }
@@ -148,6 +155,9 @@ final class Trial
             'backup' => self::backup($server, $step),
             'files' => self::files($server, $step),
             'web' => ['host' => self::reach($step['url']), 'method' => $step['method']],
+            'write' => self::write($server, $step),
+            'copy', 'move' => self::way($server, $step),
+            'upgrade' => self::upgrade($server, $step),
             'mail' => ['name' => Letter::shortened(Letter::reader($server, $step, $maker) ?? throw new Refused('no_person'))],
             'wait' => ['seconds' => $step['seconds']],
             'rule' => self::other($server, $user, $step, $state, $depth, $now),
@@ -177,6 +187,35 @@ final class Trial
         return $old['files'] === [] ? ['would' => 'skip', 'note' => 'no_files'] : ['count' => count($old['files']), 'bytes' => array_sum(array_column($old['files'], 'size')), 'names' => array_slice(array_column($old['files'], 'name'), 0, 20)];
     }
 
+    /** @param array<string, mixed> $step @return array<string, mixed> */
+    private static function write(Server $server, array $step): array
+    {
+        $path = Handling::named($step['path'], now());
+        $there = Paths::find($server, $path);
+        Handling::file($there, mayMiss: true);
+
+        return ['name' => $path, 'over' => $there !== null && $step['how'] === 'new'];
+    }
+
+    /** What an earlier step would have made or taken away is not known here: the files are looked at as they are now. @param array<string, mixed> $step @return array<string, mixed> */
+    private static function way(Server $server, array $step): array
+    {
+        $to = Handling::named($step['to'], now());
+        $from = Paths::find($server, $step['from']);
+        $step['type'] === 'copy' ? Handling::file($from) : throw_if($from === null, new Refused('no_file'));
+        throw_if($from !== null && Paths::link($from), new Refused('link'));
+
+        return ['name' => $to, 'over' => Handling::free($server, $to, $step['there'] === 'replace')] + ($from['directory'] ?? false ? [] : ['bytes' => $from['size'] ?? 0]);
+    }
+
+    /** @param array<string, mixed> $step @return array<string, mixed> */
+    private static function upgrade(Server $server, array $step): array
+    {
+        $newer = Newer::minecraft($server, $step['to']);
+
+        return $newer === null ? ['would' => 'fail', 'note' => 'reading'] : ($newer['old'] ? ['name' => $newer['said']] : ['would' => 'skip', 'note' => 'is_newest', 'name' => $newer['now']]);
+    }
+
     /** Only whether the address may be called; it is not called. */
     private static function reach(string $url): string
     {
@@ -198,6 +237,9 @@ final class Trial
         if ((self::$inside += count(Shape::every($rule->steps))) > self::INSIDE) {
             return ['name' => $rule->name];
         }
+
+        // The rule that is run has a first step of its own.
+        self::$before = null;
 
         return ['name' => $rule->name, 'steps' => self::steps($server, $user, $rule->user(), $rule->steps, $state, $depth + 1, $now)];
     }

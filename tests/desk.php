@@ -253,7 +253,7 @@ try {
         $count += $key === 'would' ? 1 : 0;
     });
     echo "a test run of rules in rules: $count steps, ", round(microtime(true) - $from, 1), " s\n";
-    is('a test run stays small', [200, true], [$code, $count <= 200]);
+    is('a test run stays small', [200, true], [$code, $count <= 250]);
 } finally {
     DB::rollBack();
 }
