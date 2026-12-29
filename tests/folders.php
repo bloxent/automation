@@ -9,7 +9,7 @@ use Pterodactyl\Services\Extensions\ExtensionRepository;
 
 require __DIR__.'/stand.php';
 
-foreach (['.appsx', '.arktools', '.cfxtools', '.saves', '.zomboidtools', '.trash', '.games'] as $folder) {
+foreach (['.appsx', '.arktools', '.cfxtools', '.saves', '.zomboidtools', '.trash', '.games', '.cs2', '.dontstarve', '.factorio', '.gmod-panel', '.palworld', '.sevendays', '.terraria', '.valheim', '.hytale-bloxent'] as $folder) {
     is("$folder is closed", true, Shape::closed("/logs/../$folder/old"));
 }
 foreach (app(ExtensionRepository::class)->discovered()->keys() as $id) {

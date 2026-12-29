@@ -2,7 +2,7 @@
 
 When this happens, do that. Rules for your server, put together by choosing, without ever seeing a cron line.
 
-Made by [Zrzur](https://zrzur.com), part of [Byteprint](https://github.com/byteprinthq): extensions and a new look for Pterodactyl v2.
+Made by [Zrzur](https://zrzur.com), part of [Bloxent](https://github.com/bloxent): extensions and a new look for Pterodactyl v2.
 
 ![The Automation page with five rules, each written as one sentence](art/page.webp)
 
@@ -139,15 +139,15 @@ have. While Automation is closed for a server its page is gone and its rules do 
 
 You need Pterodactyl v2.
 
-**In the panel.** Download the `.pteroext` file of the [newest release](https://github.com/byteprinthq/automation/releases/latest). In the admin area open **Extensions**, press **Install**,
+**In the panel.** Download the `.pteroext` file of the [newest release](https://github.com/bloxent/automation/releases/latest). In the admin area open **Extensions**, press **Install**,
 choose the file and tick **Enable after install**. For an update do the same with the newer file; the panel asks before it replaces the old one.
 
-**With one press.** Our free page [Byteprint](https://github.com/byteprinthq/byteprint#install) in the admin area lists all our extensions, installs and updates them, and goes back when
+**With one press.** Our page [Bloxent](https://github.com/bloxent/bloxent#install) in the admin area lists all our extensions, installs and updates them, and goes back when
 you do not like a version. You bring it into the panel once.
 
-**With one line.** [byp](https://github.com/byteprinthq/byteprint) is our free tool for the machine the panel runs on. It installs, updates and takes back:
+**With one line.** [blx](https://github.com/bloxent/bloxent) is our tool for the machine the panel runs on. It installs, updates and takes back:
 
-    byp install https://github.com/byteprinthq/automation
+    blx install https://github.com/bloxent/automation
 
 The queue worker and the scheduler of the panel have to run, as the panel itself needs them.
 
@@ -220,7 +220,7 @@ somebody who edits the rule, because many of them are as good as a password. A f
   DELETE. Never a command, a message, a restart, a mail, another rule, a text added to a file, POST or PATCH, because doing those twice is not the same as
   once. It is only tried again when another try can help: the node or the service was silent or busy, not when a right or a file is missing.
 - **Updates.** For games from Steam the build in the folder of the server is compared with the newest one of the same branch. For Minecraft the extension
-  [Versions](https://github.com/byteprinthq/versions) knows and installs it. A rule starts once for each version. If its conditions say no, it asks again every
+  [Versions](https://github.com/bloxent/versions) knows and installs it. A rule starts once for each version. If its conditions say no, it asks again every
   15 minutes until they say yes, so "only at night" works. "Only tell me" can send messages and nothing else.
 - **Files** are written up to 10,000 characters at a time and copied up to 1 GB. Nothing is replaced unless you say so, and a folder never is. Links are not followed.
 - **A paused rule** stays with the person it acted for. If they lost a right meanwhile, it says so instead of running.
@@ -231,7 +231,7 @@ somebody who edits the rule, because many of them are as good as a password. A f
   lines do not say goodbye. That takes two to three minutes. The node itself often starts a crashed server again before that. The start of
   the ready rule is then "Skipped", because the server is on already, and the mail goes out all the same.
 - **Two changes within one minute** can be missed when the server is back in the same state, except a restart, which shows in its running time.
-- **Players** are counted by Minecraft Java servers themselves, and for other games by the extension [Players](https://github.com/byteprinthq/players).
+- **Players** are counted by Minecraft Java servers themselves, and for other games by the extension [Players](https://github.com/bloxent/players).
   A number that cannot be known is never taken for "nobody".
 - **Somebody else at work.** Before a rule sends a command, switches the server, backs it up or deletes files, it waits while a backup, a schedule of the
   panel or one of our other extensions is busy with that server, for half an hour at most.
@@ -251,11 +251,11 @@ somebody who edits the rule, because many of them are as good as a password. A f
   doing what it did in the panel, which is to replace the oldest one; the dialog says so.
 - **Players can write into the console** through the chat. For Minecraft, rules leave out what players write there, unless you switch that off. It knows the
   usual forms, not those of every chat plugin. For other games it is not known, and the page says so. Think twice before a text stops the server.
-- The panel's own activity page shows its sentences only in English. For any other language it needs the extension [Languages](https://github.com/byteprinthq/languages); the pages of this extension do not.
+- The panel's own activity page shows its sentences only in English. For any other language it needs the extension [Languages](https://github.com/bloxent/languages); the pages of this extension do not.
 
 ## Remove it
 
-    byp remove automation
+    blx remove automation
 
 The rules and their history are deleted with it, and nothing is left on the servers. The lines in the activity log of the panel stay, and the
 panel's list of failed jobs may show one line for a look that was still waiting. **Export your rules first** if
@@ -266,14 +266,14 @@ If you switched the extension off before, the panel does not tell it that it is 
 
 ## Build it yourself
 
-    byp dev
+    blx dev
 
 Tests: `tests/units.php` for times and checks, `tests/more.php` for conditions, branches and what 1.1 added, `tests/next.php` and `tests/second.php` for what 1.2 added, `tests/order.mjs` for moving steps, `tests/web.php` for the web step, `tests/keys.mjs` for words, `tests/rules.php` for every route and whole runs on a real panel and node, with a
 server that only pretends to be the game.
 
 ## Made by Zrzur
 
-This is part of [Byteprint](https://github.com/byteprinthq), a volunteer project by [Zrzur](https://zrzur.com), the open-source group chat for friends and communities.
+This is part of [Bloxent](https://github.com/bloxent), a volunteer project by [Zrzur](https://zrzur.com), the open-source group chat for friends and communities.
 Questions and wishes: the issues here, or the [Zrzur server](https://zrzur.cc/zrzur).
 
 ## Licence
@@ -287,3 +287,5 @@ Questions and wishes: the issues here, or the [Zrzur server](https://zrzur.cc/zr
 - Parts that came from others keep their own licence. They are named in the file.
 
 The source is open to read; it is not "open source" in the sense of the Open Source Initiative, because of the third point.
+
+The line "Bloxent by Zrzur" has to stay visible. Where it is removed or hidden, the extensions of Bloxent stop until it is back. The panel, its servers and its files are not touched, and nothing is sent to us. Other changes to the code are allowed as the license says.

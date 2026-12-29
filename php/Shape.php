@@ -48,7 +48,7 @@ final class Shape
     public const int STEPS = 50;
 
     /** Folders of a server in which other extensions keep their things. They have a page and rights of their own, so no rule gets at them by the path. */
-    private const array CLOSED = ['.appsx', '.arktools', '.backups-plus', '.cfxtools', '.factorio', '.files-uploads', '.games', '.market', '.network', '.rusttools', '.palworld', '.saves', '.templates', '.terraria', '.trash', '.versions', '.worlds', '.zomboidtools'];
+    private const array CLOSED = ['.appsx', '.arktools', '.backups-plus', '.cfxtools', '.factorio', '.cs2', '.dontstarve', '.gmod-panel', '.sevendays', '.valheim', '.hytale-bloxent', '.files-uploads', '.games', '.market', '.network', '.rusttools', '.palworld', '.saves', '.templates', '.terraria', '.trash', '.versions', '.worlds', '.zomboidtools'];
 
     /** Programs have folders of these names themselves, so an extension of such a name closes nothing by it. */
     private const array PROGRAMS = ['cache', 'config', 'local', 'node', 'steam'];

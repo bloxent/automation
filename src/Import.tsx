@@ -36,7 +36,8 @@ export function FromFile({ all, onClose }: { all: All; onClose: () => void }) {
         try {
             const data: unknown = file.size < 2_000_000 ? JSON.parse(await file.text()) : null;
             const { format, rules } = data as { format?: string; rules?: Draft[] };
-            if (format !== 'byteprint-automation' || !Array.isArray(rules) || !rules.length || rules.some((rule) => typeof rule?.name !== 'string')) throw new Error();
+            // The second is what files said until 1.2.0.
+            if (!['bloxent-automation', 'byteprint-automation'].includes(format ?? '') || !Array.isArray(rules) || !rules.length || rules.some((rule) => typeof rule?.name !== 'string')) throw new Error();
             setRules(rules);
         } catch {
             setWrong(true);

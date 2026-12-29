@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1
+
+- Byteprint is called Bloxent now, and its command `byp` is `blx`. Only the name changes: your settings and your data stay as they are
+- The line "Bloxent by Zrzur" stands on every page of this extension and has to stay: without it the extensions of Bloxent stop until it is back. The panel goes on, and nothing is deleted or sent
+- A fingerprint of its own shows that the extension is ours
+- A file with your rules says `bloxent-automation` in it now. Files from before are read as well
+- Rules stay out of the folders of the extensions for Counter-Strike 2, Don't Starve, Garry's Mod, 7 Days to Die, Valheim and Hytale, also while those are not installed
+
 ## 1.2.0
 
 - For the owner of the panel, a page "Automation" in the admin area:

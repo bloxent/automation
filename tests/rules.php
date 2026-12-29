@@ -360,6 +360,8 @@ try {
     // Files with rules
     $ask($admin, 'GET', '/export');
     $file = $json();
+    $is('the file says whose it is', 'bloxent-automation', $file['format'] ?? null);
+    $file['format'] = 'byteprint-automation'; // as until 1.2.0
     $have = Rule::query()->where('server_id', $server->id)->count();
     $is('all of them again', [201, $have * 2], [$ask($admin, 'POST', '/import', $file), Rule::query()->where('server_id', $server->id)->count()]);
     $made = collect($json('rules'));

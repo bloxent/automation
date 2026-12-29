@@ -3,6 +3,7 @@ import { definePterodactylExtension, useCurrentServer } from '@pterodactyl/sdk';
 import { lazy, Suspense } from 'react';
 import { useOpen, useSaid } from './plans';
 import type { Rest } from './api';
+import { named } from './named';
 
 const Keep = lazy(() => import('./Stay').then(({ Warned }) => ({ default: Warned })));
 
@@ -19,8 +20,8 @@ function Ending() {
 
 export default definePterodactylExtension({
     setup({ screens, slots }) {
-        screens.register('main', () => import('./Page'), { visible: ({ server }) => useOpen('automation', server) });
-        screens.register('owner', () => import('./owner/Page'));
+        screens.register('main', named(() => import('./Page')), { visible: ({ server }) => useOpen('automation', server) });
+        screens.register('owner', named(() => import('./owner/Page')));
         slots.register('server.console.before', Ending);
     },
 });

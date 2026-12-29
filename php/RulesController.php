@@ -329,7 +329,7 @@ final class RulesController
         $places = $rules->mapWithKeys(fn (Rule $rule, int $place): array => [$rule->id => $place + 1]);
         Activity::event('server:automation.export')->subject($server)->property('count', $rules->count())->log();
 
-        return new JsonResponse(['format' => 'byteprint-automation', 'version' => 1, 'rules' => $rules->map(fn (Rule $rule): array => ['name' => $rule->name, 'when' => $rule->starts, 'only' => (object) $rule->only,
+        return new JsonResponse(['format' => 'bloxent-automation', 'version' => 1, 'rules' => $rules->map(fn (Rule $rule): array => ['name' => $rule->name, 'when' => $rule->starts, 'only' => (object) $rule->only,
             'steps' => Shape::each($rule->steps, fn (array $step): array => $step['type'] === 'rule' ? ['rule' => $places[$step['rule']] ?? 0] + $step : $step)])]);
     }
 
